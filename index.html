@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v44">
+<meta name="build" content="ledger-v45">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -1299,7 +1299,7 @@ function drawFeats(){$('feats').innerHTML=FEATS.map(([k,n,d])=>`<div class="feat
   const bk=server.backup||{};$('bkSw').setAttribute('aria-checked',!!bk.on);$('bkLast').textContent=bk.last?'。上次備份 '+bk.last:'';
   $('ruleSec').hidden=!F('repeat')}
 $('feats').addEventListener('click',async e=>{const b=e.target.closest('[data-ft]');if(!b)return;const k=b.dataset.ft,on=!F(k);
-  if(k==='lock'){if(on){openPin('new');return}LS.set('lockId','');LS.set('lockPin',null);toast('已關閉 App 鎖')}
+  if(k==='lock'){if(on&&!LS.get('lockPin',null)){openPin('new');return}toast(on?'已開啟 App 鎖，用原本的密碼':'已關閉 App 鎖，密碼會記著，下次打開不用重設')}
   feat[k]=on?1:0;LS.set('feat',feat);
   if(k==='split'&&on&&!accounts.some(a=>a.name===PACC))queue({op:'account',name:PACC,group:'其他'});
   drawFeats();render()});
