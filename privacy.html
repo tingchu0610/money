@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜隱私權政策</title>
+<title>Maneki Neko｜隱私權政策</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 main{max-width:680px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 60px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;margin:calc(-1*(env(safe-area-inset-top) + 20px)) -16px 16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}.topbar .x{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:14px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 header img{width:64px;height:64px;border-radius:16px;border:1px solid var(--line)}
 h1{font:700 26px/1.2 "Noto Sans TC",sans-serif;margin:0}
@@ -33,8 +35,10 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 </head>
 <body>
 <main>
+<nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
+<script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
 <header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-15</div></div></header>
-<p class="lead">「我的記帳」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
+<p class="lead">「Maneki Neko」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
 <h2>我們會用到哪些資料</h2>
 <ul>
 <li><b>你的 Google 帳戶 ID 和電子郵件地址</b>：用來辨認是你、在 App 裡顯示你用哪個帳戶登入。</li>
@@ -47,12 +51,12 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <h2>如何刪除</h2>
 <ul>
 <li>在 App 的設定按「刪除我的登入資料」，伺服器上關於你的資料會立刻刪除。</li>
-<li>你也可以隨時到 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google 帳戶的第三方存取權</a> 移除「我的記帳」的權限。</li>
+<li>你也可以隨時到 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google 帳戶的第三方存取權</a> 移除「Maneki Neko」的權限。</li>
 <li>你的記帳表和備份都在你自己的雲端硬碟，要留要刪由你決定。</li>
 </ul>
 <h2>Google API 使用聲明</h2>
-<p>「我的記帳」使用 Google API 取得的資料，其使用與傳輸均遵守 <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>，包括其中的 Limited Use 規定。</p>
-<p lang="en" class="note">My Ledger's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Your ledger lives in a spreadsheet in your own Google Drive. The app requests only the drive.file scope, so it can access only files it creates or that you pick. Our sign-in server stores your Google account ID, email address, an encrypted OAuth token, your spreadsheet ID and your backup preference, and nothing else. Use "Delete my sign-in data" in Settings, or remove access at myaccount.google.com/permissions, to delete it.</p>
+<p>「Maneki Neko」使用 Google API 取得的資料，其使用與傳輸均遵守 <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>，包括其中的 Limited Use 規定。</p>
+<p lang="en" class="note">Maneki Neko's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Your ledger lives in a spreadsheet in your own Google Drive. The app requests only the drive.file scope, so it can access only files it creates or that you pick. Our sign-in server stores your Google account ID, email address, an encrypted OAuth token, your spreadsheet ID and your backup preference, and nothing else. Use "Delete my sign-in data" in Settings, or remove access at myaccount.google.com/permissions, to delete it.</p>
 <h2>聯絡我們</h2>
 <p id="contact">對隱私權有疑問，請寫信到 <a id="mail" href="#"></a>。</p>
 </main>

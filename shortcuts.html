@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜自動記帳捷徑</title>
+<title>Maneki Neko｜自動記帳捷徑</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 main{max-width:680px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 60px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;margin:calc(-1*(env(safe-area-inset-top) + 20px)) -16px 16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}.topbar .x{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:14px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 header img{width:64px;height:64px;border-radius:16px;border:1px solid var(--line)}
 h1{font:700 26px/1.2 "Noto Sans TC",sans-serif;margin:0}
@@ -46,6 +48,8 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 <body>
 <main>
 <a class="back" href="./#home">‹ 回到記帳</a>
+<nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
+<script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
 <header><img src="icons/icon-192.png" alt=""><div><h1>自動記帳捷徑</h1><div class="note">用 Siri、Apple Pay 或銀行通知記帳，記進來先放「待確認」</div></div></header>
 
 <p class="lead">iPhone 的「捷徑」App 可以在你用 Apple Pay 付款、或收到銀行 LINE 通知時，自動把金額和店家送到你的記帳表。記進來的紀錄會標成<b>待確認</b>，你在 App 首頁點「確認」補上分類就好。同一家店之後會自動沿用上次的分類。</p>
@@ -76,7 +80,7 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 <li><b>新增動作「取得 URL 內容」</b><span class="en">Get Contents of URL</span><p>網址貼上上面的<b>網址</b>。點「顯示更多」<span class="en">Show More</span>，方法<span class="en">Method</span>改成 <b>POST</b>，要求本文<span class="en">Request Body</span>選 <b>JSON</b>，加入下面幾個欄位：</p>
 <table><tr><td>action</td><td>文字（Text）：<b>quick</b></td></tr><tr><td>key</td><td>文字：貼上上面的<b>連線密鑰</b></td></tr><tr><td>amount</td><td>變數「捷徑輸入」<span class="en">Shortcut Input</span>→ 點它改成<b>金額</b><span class="en">Amount</span></td></tr><tr><td>merchant</td><td>變數「捷徑輸入」→ 改成<b>商家</b><span class="en">Merchant</span></td></tr><tr><td>card</td><td>變數「捷徑輸入」→ 改成<b>卡片</b><span class="en">Card or Pass</span></td></tr></table></li>
 <li><b>（可選）讓它跳通知告訴你記了什麼</b><p>加動作「取得辭典值」<span class="en">Get Dictionary Value</span>，鍵填 <b>message</b>（對象是「取得 URL 內容」的結果），再加「顯示通知」<span class="en">Show Notification</span>放這個值。通知是用看的，中文顯示沒問題，會像「已記帳 $1250・7-ELEVEN（我的信用卡，到 App 確認）」。</p></li>
-<li><b>試一次</b><p>用 Apple Pay 付一筆小額，回到記帳 App，首頁會出現「有 1 筆自動記帳等你確認」。</p></li>
+<li><b>試一次</b><p>用 Apple Pay 付一筆小額，回到 Maneki Neko，首頁會出現「有 1 筆自動記帳等你確認」。</p></li>
 </ol>
 
 <h2>做法二：銀行 LINE 通知就記 <span class="tag">iOS 27 以上</span></h2>

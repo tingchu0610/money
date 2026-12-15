@@ -1,4 +1,4 @@
-// 我的記帳：Google 登入設定（這些都是公開的值，不是密碼）
+// Maneki Neko：Google 登入設定（這些都是公開的值，不是密碼）
 // api：登入伺服器（Cloudflare Worker）網址，結尾不要加 /
 // clientId：Google OAuth 用戶端 ID
 // pickerKey：Google Picker 用的 API 金鑰（限制只能從你的網站使用）
@@ -9,5 +9,5 @@ window.LEDGER_CONFIG = {
   clientId: '272187275464-6u8ud2vklpe374kpm3bhvs9921eb4t1t.apps.googleusercontent.com',
   pickerKey: 'AIzaSyCcGl5H9JJfFZj9uGQvSf07QgshSj6BtfA',
   appId: '272187275464',
-  contact: ''   // 隱私權政策上的聯絡信箱
+  contact: 'db@doublebearstudio.com'   // 隱私權政策上的聯絡信箱
 };

@@ -1,10 +1,10 @@
 /**
- * 我的記帳：Google Sheet 資料 API
+ * Maneki Neko：Google Sheet 資料 API
  * App：https://money.doublebearstudio.com
  *
  * 第一次使用：
  *   1. 上方函式選 setup，按「執行」，允許存取。
- *      如果下面的 SHEET_ID 是空的，setup 會在你的 Google 雲端硬碟自動建立一份「我的記帳」試算表。
+ *      如果下面的 SHEET_ID 是空的，setup 會在你的 Google 雲端硬碟自動建立一份「Maneki Neko」試算表。
  *   2. 在「執行紀錄」複製連線密鑰。
  *   3. 「部署」→「新增部署作業」→ 類型「網頁應用程式」，執行身分：我／誰可以存取：所有人 → 部署，複製網址。
  *   4. 打開 App，在設定裡貼上網址和密鑰。
@@ -42,7 +42,7 @@ function setup() {
   if (id) {
     ss = SpreadsheetApp.openById(id);
   } else {
-    ss = SpreadsheetApp.create('我的記帳');
+    ss = SpreadsheetApp.create('Maneki Neko 記帳');
     ss.setSpreadsheetLocale('zh_TW');
     ss.setSpreadsheetTimeZone(TZ);
     id = ss.getId();
@@ -119,7 +119,7 @@ function ensureTabs_(ss) {
 /* ---------- API ---------- */
 
 function doGet() {
-  return ContentService.createTextOutput('我的記帳 API 運作中');
+  return ContentService.createTextOutput('Maneki Neko API 運作中');
 }
 
 function doPost(e) {
@@ -618,7 +618,7 @@ function quickAdd_(p) {
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
 }
 
-/* ---------- 每月自動備份：在雲端硬碟「我的記帳備份」資料夾複製一份，保留最近 12 份 ---------- */
+/* ---------- 每月自動備份：在雲端硬碟「Maneki Neko 備份」資料夾複製一份，保留最近 12 份 ---------- */
 function setBackup_(on) {
   const props = PropertiesService.getScriptProperties();
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'monthlyBackup') ScriptApp.deleteTrigger(t); });
@@ -633,13 +633,13 @@ function setBackup_(on) {
 
 function monthlyBackup() {
   const ss = ss_();
-  const it = DriveApp.getFoldersByName('我的記帳備份');
-  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('我的記帳備份');
+  const it = DriveApp.getFoldersByName('Maneki Neko 備份');
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('Maneki Neko 備份');
   const stamp = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  DriveApp.getFileById(ss.getId()).makeCopy('我的記帳 備份 ' + stamp, folder);
+  DriveApp.getFileById(ss.getId()).makeCopy('Maneki Neko 備份 ' + stamp, folder);
   const files = [];
   const fi = folder.getFiles();
-  while (fi.hasNext()) { const f = fi.next(); if (f.getName().indexOf('我的記帳 備份') === 0) files.push(f); }
+  while (fi.hasNext()) { const f = fi.next(); if (f.getName().indexOf('Maneki Neko 備份') === 0) files.push(f); }
   files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
   files.slice(12).forEach(function (f) { f.setTrashed(true); });
   PropertiesService.getScriptProperties().setProperty('BACKUP_LAST', stamp);

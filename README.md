@@ -1,4 +1,4 @@
-# 我的記帳
+# Maneki Neko
 
 手機優先的個人記帳 PWA。前端是一個沒有框架、沒有 build step 的靜態網站（GitHub Pages），資料存在**使用者自己的 Google 雲端硬碟**裡的一份 Google 試算表。
 
@@ -14,7 +14,7 @@ iPhone / 瀏覽器（PWA）
   登入伺服器：Cloudflare Worker（worker/worker.js）
       │  Google OAuth（drive.file）＋ Sheets API／Drive API
       ▼
-  使用者自己的 Google 試算表「我的記帳」
+  使用者自己的 Google 試算表「Maneki Neko」
 ```
 
 另一條舊路徑：使用者自己部署 Google Apps Script（`apps-script/Code.gs`）當 API，App 帶網址＋密鑰呼叫。兩條路徑的 API 動作和試算表格式完全相同，可以互換。

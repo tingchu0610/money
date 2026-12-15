@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜登入</title>
+<title>Maneki Neko｜登入</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -35,15 +35,15 @@ pre{margin:0;max-height:220px;overflow:auto;padding:10px 12px;font:12px/1.5 ui-m
 <main>
 <header><img src="icons/icon-192.png" alt=""><div><h1>登入中…</h1><div class="note">Google 帳戶登入</div></div></header>
 <p class="lead" id="msg">正在完成登入，請稍等。</p>
-<p id="act" hidden><a class="go" href="./">打開記帳</a></p>
+<p id="act" hidden><a class="go" href="./">打開 Maneki Neko</a></p>
 </main>
 <script src="config.js"></script>
 <script>
 (async()=>{const C=window.LEDGER_CONFIG||{},p=new URLSearchParams(location.search),msg=document.getElementById('msg'),act=document.getElementById('act');
   const show=(t,btn)=>{msg.innerHTML=t;act.hidden=!btn};
   history.replaceState(null,'',location.pathname);
-  if(p.get('error')){show('沒有完成登入（'+(p.get('error')==='access_denied'?'你取消了':p.get('error'))+'）。可以回到記帳 App 再試一次。',true);return}
-  if(!p.get('code')||!C.api){show('登入網址不完整，請回到記帳 App 重新按登入。',true);return}
+  if(p.get('error')){show('沒有完成登入（'+(p.get('error')==='access_denied'?'你取消了':p.get('error'))+'）。可以回到 Maneki Neko 再試一次。',true);return}
+  if(!p.get('code')||!C.api){show('登入網址不完整，請回到 Maneki Neko 重新按登入。',true);return}
   try{const r=await fetch(C.api+'/auth/exchange',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({code:p.get('code'),state:p.get('state')||''})});
     const j=await r.json();if(!j.ok)throw new Error(j.message||j.error||('HTTP '+r.status));
     let old={};try{old=JSON.parse(localStorage.getItem('ledger.cfg')||'{}')||{}}catch(e){}
@@ -51,9 +51,9 @@ pre{margin:0;max-height:220px;overflow:auto;padding:10px 12px;font:12px/1.5 ui-m
     document.querySelector('h1').textContent='登入完成';
     if(window.opener){try{opener.postMessage({ledgerAuth:j},location.origin)}catch(e){}window.close()}
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-    show('已用 <b>'+j.email+'</b> 登入。'+(ios?'<br>如果你是從主畫面上的「記帳」App 來的，切回那個 App 就好，會自動接上。':''),true);
+    show('已用 <b>'+j.email+'</b> 登入。'+(ios?'<br>如果你是從主畫面上的 Maneki Neko 來的，切回那個 App 就好，會自動接上。':''),true);
     if(!ios)setTimeout(()=>location.replace('./'),900)}
-  catch(e){show('登入沒有成功：'+e.message+'<br>回到記帳 App 再按一次登入試試。',true)}})();
+  catch(e){show('登入沒有成功：'+e.message+'<br>回到 Maneki Neko 再按一次登入試試。',true)}})();
 </script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
-  "name": "我的記帳",
-  "short_name": "記帳",
-  "description": "個人記帳：支出、收入、轉帳手續費、每月預算與圓餅圖",
+  "name": "Maneki Neko",
+  "short_name": "Maneki Neko",
+  "description": "Maneki Neko 招財貓記帳：支出、收入、信用卡帳單、預算、旅伴分帳，資料存在你自己的 Google 雲端硬碟",
   "lang": "zh-Hant",
   "start_url": "./",
   "scope": "./",

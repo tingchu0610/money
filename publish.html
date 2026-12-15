@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜發布者設定（Google 登入）</title>
+<title>Maneki Neko｜發布者設定（Google 登入）</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 main{max-width:680px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 60px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;margin:calc(-1*(env(safe-area-inset-top) + 20px)) -16px 16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}.topbar .x{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:14px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 header img{width:64px;height:64px;border-radius:16px;border:1px solid var(--line)}
 h1{font:700 26px/1.2 "Noto Sans TC",sans-serif;margin:0}
@@ -33,15 +35,17 @@ h2{font-size:19px;margin:26px 0 10px}code{font:13px ui-monospace,Menlo,monospace
 </head>
 <body>
 <main>
+<nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
+<script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
 <header><img src="icons/icon-192.png" alt=""><div><h1>開啟 Google 登入</h1><div class="note">給發布者：只要做一次，之後所有使用者都能用 Google 帳戶登入</div></div></header>
 <p class="lead">做完這兩段，使用者打開 App 按「使用 Google 帳戶登入」就能開始，不用碰 Apps Script 或密鑰。<br>你會拿到 4 個<b>公開的</b>值（網址、用戶端 ID、API 金鑰、專案編號），填進網站的 <code>config.js</code>。<b>用戶端密鑰</b>和<b>加密金鑰</b>是秘密，只貼在 Cloudflare 裡，不要傳給任何人。</p>
 
 <h2>一、Google Cloud</h2>
 <ol>
-<li><b>建立專案</b><p>到 <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud 主控台</a>，建立一個專案，名稱例如「我的記帳」。記下<b>專案編號</b>（首頁「專案資訊」裡的數字）。</p></li>
+<li><b>建立專案</b><p>到 <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud 主控台</a>，建立一個專案，名稱例如「Maneki Neko」。記下<b>專案編號</b>（首頁「專案資訊」裡的數字）。</p></li>
 <li><b>啟用三個 API</b><p>到「API 和服務 › 程式庫」，分別搜尋並啟用：<b>Google Sheets API</b>、<b>Google Drive API</b>、<b>Google Picker API</b>。</p></li>
 <li><b>設定登入畫面（Google Auth Platform）</b><p>
-「品牌塑造」：應用程式名稱「我的記帳」、使用者支援電子郵件、標誌（用 App 圖示）、應用程式首頁 <code>https://你的網域/about.html</code>、隱私權政策 <code>https://你的網域/privacy.html</code>、服務條款 <code>https://你的網域/terms.html</code>、已授權網域填你的網域（例如 <code>example.com</code>）。<br>
+「品牌塑造」：應用程式名稱「Maneki Neko」、使用者支援電子郵件、標誌（用 App 圖示）、應用程式首頁 <code>https://你的網域/about.html</code>、隱私權政策 <code>https://你的網域/privacy.html</code>、服務條款 <code>https://你的網域/terms.html</code>、已授權網域填你的網域（例如 <code>example.com</code>）。<br>
 「目標對象」：選「外部」。<br>
 「資料存取權」：新增範圍 <code>openid</code>、<code>.../auth/userinfo.email</code>、<code>.../auth/drive.file</code>。這三個都是非敏感範圍，不需要送 Google 審查安全性。</p></li>
 <li><b>建立 OAuth 用戶端</b><p>「用戶端 › 建立用戶端」，類型選「網頁應用程式」。<br>已授權的 JavaScript 來源：<code>https://你的網域</code><br>已授權的重新導向 URI：<code>https://你的網域/auth.html</code><br>建立後會看到<b>用戶端 ID</b>（公開）和<b>用戶端密鑰</b>（秘密，下一段貼到 Cloudflare）。</p></li>

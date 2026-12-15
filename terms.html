@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜服務條款</title>
+<title>Maneki Neko｜服務條款</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 main{max-width:680px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 60px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;margin:calc(-1*(env(safe-area-inset-top) + 20px)) -16px 16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}.topbar .x{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:14px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 header img{width:64px;height:64px;border-radius:16px;border:1px solid var(--line)}
 h1{font:700 26px/1.2 "Noto Sans TC",sans-serif;margin:0}
@@ -33,10 +35,12 @@ pre{margin:0;max-height:220px;overflow:auto;padding:10px 12px;font:12px/1.5 ui-m
 </head>
 <body>
 <main>
+<nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
+<script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
 <header><img src="icons/icon-192.png" alt=""><div><h1>服務條款</h1><div class="note">Terms of Service · 最後更新 2026-12-15</div></div></header>
-<p class="lead">使用「我的記帳」就代表你同意以下條款。</p>
+<p class="lead">使用「Maneki Neko」就代表你同意以下條款。</p>
 <ol>
-<li><b>這是什麼</b><p>「我的記帳」是免費的個人記帳工具，資料存在你自己的 Google 雲端硬碟。</p></li>
+<li><b>這是什麼</b><p>「Maneki Neko」是免費的個人記帳工具，資料存在你自己的 Google 雲端硬碟。</p></li>
 <li><b>你的資料</b><p>記帳資料屬於你。你可以隨時在 Google 試算表裡查看、修改、匯出或刪除。請自行保管好你的 Google 帳戶。</p></li>
 <li><b>不是財務建議</b><p>App 裡的統計、預算、貸款試算只供參考，不構成財務、稅務或法律建議。實際金額以銀行和發卡機構的資料為準。</p></li>
 <li><b>服務現況</b><p>我們會盡力維持服務正常，但不保證不中斷或沒有錯誤，也可能調整或停止功能。重要的紀錄請開啟每月備份。</p></li>

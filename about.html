@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>我的記帳｜簡單的個人記帳 App</title>
+<title>Maneki Neko｜簡單的個人記帳 App</title>
 <meta name="theme-color" content="#f3f0e8">
 <link rel="icon" href="icons/favicon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 main{max-width:680px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 60px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;margin:calc(-1*(env(safe-area-inset-top) + 20px)) -16px 16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}.topbar .x{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-size:14px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 header img{width:64px;height:64px;border-radius:16px;border:1px solid var(--line)}
 h1{font:700 26px/1.2 "Noto Sans TC",sans-serif;margin:0}
@@ -33,11 +35,13 @@ h2{font-size:19px;margin:24px 0 8px}</style>
 </head>
 <body>
 <main>
-<header><img src="icons/icon-192.png" alt=""><div><h1>我的記帳</h1><div class="note">簡單、好看、資料在你自己手上</div></div></header>
-<p class="lead">「我的記帳」是給手機用的記帳 App：記支出、收入和轉帳，看圓餅圖和趨勢，管信用卡帳單、貸款、預算，旅行時還能跟旅伴分帳。用 Google 帳戶登入就能開始，記帳資料存在<b>你自己的 Google 雲端硬碟</b>。</p>
+<nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
+<script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
+<header><img src="icons/icon-192.png" alt=""><div><h1>Maneki Neko</h1><div class="note">簡單、好看、資料在你自己手上</div></div></header>
+<p class="lead">「Maneki Neko」是給手機用的記帳 App：記支出、收入和轉帳，看圓餅圖和趨勢，管信用卡帳單、貸款、預算，旅行時還能跟旅伴分帳。用 Google 帳戶登入就能開始，記帳資料存在<b>你自己的 Google 雲端硬碟</b>。</p>
 <p><a class="go" href="./">開始使用</a></p>
 <h2>為什麼要 Google 帳戶</h2>
-<p>App 會在你的 Google 雲端硬碟建立一份「我的記帳」試算表，你的紀錄都寫在那裡，換手機、換電腦都不會不見，也能直接在試算表裡看。App 只要求「只能存取它自己建立的檔案」的權限，看不到你雲端硬碟裡的其他東西。</p>
+<p>App 會在你的 Google 雲端硬碟建立一份「Maneki Neko 記帳」試算表，你的紀錄都寫在那裡，換手機、換電腦都不會不見，也能直接在試算表裡看。App 只要求「只能存取它自己建立的檔案」的權限，看不到你雲端硬碟裡的其他東西。</p>
 <h2>加到手機主畫面</h2>
 <p>iPhone 用 Safari 打開這個網站，按分享 › 加入主畫面，就會像一般 App 一樣出現在主畫面。</p>
 <p class="note"><a href="privacy.html">隱私權政策</a> · <a href="terms.html">服務條款</a></p>

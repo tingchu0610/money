@@ -1,5 +1,5 @@
 /**
- * 我的記帳 — 登入伺服器（Cloudflare Worker）
+ * Maneki Neko — 登入伺服器（Cloudflare Worker）
  *
  * 讓使用者用 Google 帳號登入，資料存在「他自己的」Google 雲端硬碟裡的一份試算表。
  * 只要求 drive.file 權限：App 只碰得到它自己建立、或使用者親手選給它的檔案。
@@ -165,7 +165,7 @@ async function seed(token, id, tabs) {
 
 async function createSheet(token) {
   const ss = await g(token, SHEETS.slice(0, -1), { method: 'POST', body: JSON.stringify({
-    properties: { title: '我的記帳', locale: 'zh_TW', timeZone: TZ },
+    properties: { title: 'Maneki Neko 記帳', locale: 'zh_TW', timeZone: TZ },
     sheets: Object.keys(HEAD).map(t => ({ properties: { title: t, gridProperties: { frozenRowCount: 1 } } }))
   }) });
   await seed(token, ss.spreadsheetId, Object.keys(HEAD));
@@ -348,16 +348,16 @@ function quickAdd(m, p) {
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
 }
 
-/* ---------- 每月備份：在雲端硬碟「我的記帳備份」複製一份，保留 12 份 ---------- */
+/* ---------- 每月備份：在雲端硬碟「Maneki Neko 備份」複製一份，保留 12 份 ---------- */
 async function backupNow(env, u) {
   const token = await accessToken(env, u);
-  const q = encodeURIComponent("name='我的記帳備份' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const q = encodeURIComponent("name='Maneki Neko 備份' and mimeType='application/vnd.google-apps.folder' and trashed=false");
   let folder = ((await g(token, DRIVE + '?q=' + q + '&fields=files(id)')).files || [])[0];
-  if (!folder) folder = await g(token, DRIVE + '?fields=id', { method: 'POST', body: JSON.stringify({ name: '我的記帳備份', mimeType: 'application/vnd.google-apps.folder' }) });
+  if (!folder) folder = await g(token, DRIVE + '?fields=id', { method: 'POST', body: JSON.stringify({ name: 'Maneki Neko 備份', mimeType: 'application/vnd.google-apps.folder' }) });
   const stamp = today();
-  await g(token, DRIVE + '/' + u.sheet + '/copy?fields=id', { method: 'POST', body: JSON.stringify({ name: '我的記帳 備份 ' + stamp, parents: [folder.id] }) });
+  await g(token, DRIVE + '/' + u.sheet + '/copy?fields=id', { method: 'POST', body: JSON.stringify({ name: 'Maneki Neko 備份 ' + stamp, parents: [folder.id] }) });
   const list = (await g(token, DRIVE + '?q=' + encodeURIComponent(`'${folder.id}' in parents and trashed=false`) + '&orderBy=createdTime desc&fields=files(id,name)&pageSize=100')).files || [];
-  for (const f of list.filter(f => f.name.startsWith('我的記帳 備份')).slice(12)) await g(token, DRIVE + '/' + f.id, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
+  for (const f of list.filter(f => f.name.startsWith('Maneki Neko 備份')).slice(12)) await g(token, DRIVE + '/' + f.id, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
   u.backup = { on: true, last: stamp };
   await putJ(env, 'u:' + u.sub, u);
 }
@@ -444,7 +444,7 @@ export default {
     const reply = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
-      if (url.pathname === '/' && req.method === 'GET') return new Response('我的記帳 登入伺服器運作中', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      if (url.pathname === '/' && req.method === 'GET') return new Response('Maneki Neko 登入伺服器運作中', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       if (url.pathname === '/auth/poll') {
         const n = url.searchParams.get('n') || '';
         const v = /^[A-Za-z0-9_-]{16,64}$/.test(n) ? await getJ(env, 'n:' + n) : null;
