@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v27">
+<meta name="build" content="ledger-v28">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -149,7 +149,7 @@ if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 .tsp{display:flex;align-items:center;gap:8px;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:10px 14px;margin:0;font-size:13px;color:var(--mute);text-align:left}.tsp span:nth-child(2){margin-left:auto;font-weight:700}.tsp .pos{color:var(--grow)}.tsp .neg{color:var(--acc)}.tsp i{font-style:normal}
 .shl{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px dashed var(--line);background:none;border-radius:14px;padding:10px 12px;margin:0 0 10px;color:var(--ink)}
 .shl.on{border-style:solid;background:var(--card)}.shl>span:nth-child(2){display:grid;gap:1px;flex:1;min-width:0}.shl b{font-size:15px}.shl small{font-size:12px;color:var(--mute)}.shl i{font-style:normal;color:var(--mute)}
-.shp{margin-top:-4px}.shrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.shrow .btn{height:42px;width:100%;margin:0;display:grid;place-items:center;text-decoration:none;color:var(--ink);font-size:15px}.shrow .btn.pri{color:var(--accInk)}.pp .jd{position:absolute;top:-4px;right:2px;width:20px;height:20px;border-radius:50%;background:var(--grow);color:#fff;font:700 11px/20px var(--hf);font-style:normal;text-align:center}
+.shp{margin-top:-4px}.shlink{display:flex;gap:8px;margin-bottom:8px}.shlink input{flex:1;min-width:0;height:42px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 10px;font-size:13px;color:var(--mute)}.shlink .btn{flex:none;height:42px;min-width:86px;font-size:15px}.shrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.shrow .btn{height:42px;width:100%;margin:0;display:grid;place-items:center;text-decoration:none;color:var(--ink);font-size:15px}.shrow .btn.pri{color:var(--accInk)}.pp .jd{position:absolute;top:-4px;right:2px;width:20px;height:20px;border-radius:50%;background:var(--grow);color:#fff;font:700 11px/20px var(--hf);font-style:normal;text-align:center}
 .spppl{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 12px;margin-bottom:4px}
 .pp{flex:none;position:relative;display:grid;justify-items:center;gap:4px;width:56px;border:0;background:none;padding:0;color:var(--ink)}
 .pp small{font-size:12px;max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -839,29 +839,42 @@ function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTa
     <details><summary>每個人付了多少、該負擔多少</summary>${ppl.map(p=>{const o=c.b[p]||{paid:0,share:0,sent:0,recv:0},n=c.net[p]||0;return `<div class="spp">${av(p,'sm')}<span>${esc(p)}<small>付了 ${money(o.paid)} · 該負擔 ${money(o.share)}${o.sent||o.recv?` · 已還 ${money(o.sent)} · 已收 ${money(o.recv)}`:''}</small></span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'應收 '+money(n):n<-0.5?'應付 '+money(-n):'平衡'}</span></div>`}).join('')}</details></div>`;
   $('spAddBtn').hidden=!$('spForm').hidden||ppl.length<2;
   $('spList').innerHTML=c.items.length?'<span class="lbl" style="margin-top:14px">紀錄</span>'+[...c.items].sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0)).map(x=>`<div class="spit"><span>${x.kind==='settle'?`${esc(x.payer)} 還 ${esc(x.among[0])}`:esc(x.item||'共同花費')}<small>${mdStr(new Date(x.date+'T00:00:00'))} · ${x.kind==='settle'?'還款':esc(x.payer)+' 付 · '+(x.shares?'自訂分配':'分給 '+((x.among&&x.among.length)||ppl.length)+' 人')}</small></span><span style="text-align:right"><b class="num">${esc(fxAmt(x.amt,x.cur||'TWD'))}</b>${x.cur&&x.cur!=='TWD'?`<small>≈ ${money(spTwd(x))}</small>`:''}</span><button type="button" data-spdel="${esc(x.id)}" class="${spDel===x.id?'arm':''}">${spDel===x.id?'確定刪除':'刪除'}</button></div>`).join(''):''}
-let spShareOpen=false,spStopArm=false;
-function drawShare(){const box=$('spShare');const t=tripBy(spTag);
-  if(!gReady||!(cfg&&cfg.g)){box.innerHTML=gReady?'<p class="hint" style="margin:-4px 0 10px">用 Google 帳戶登入後，可以邀請旅伴用自己的手機一起記。</p>':'';return}
-  if(!t){box.innerHTML=`<button type="button" class="shl" id="shOpen"><span>🔗</span><span><b>邀請旅伴用自己的手機一起記</b><small>大家各自記，所有人的帳自動同步，一筆只要記一次</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${spShareOpen?`<div class="spcard shp"><p class="hint" style="margin:0 0 8px">會在你的雲端硬碟建立一份「Maneki Neko 分帳・${esc(spTag)}」，旅伴打開邀請連結、用自己的 Google 帳戶登入就能加入。他們只看得到這趟旅行的分帳，看不到你的個人帳。</p><label class="lbl" for="shName" style="margin:0 0 4px">旅伴看到的你叫什麼</label><form id="shForm" class="tripf" style="margin:0"><input class="fld" id="shName" maxlength="12" value="${esc((LS.get('myName','')||(cfg.email||'').split('@')[0]).slice(0,12))}"><button class="btn pri" style="flex:none">建立邀請連結</button></form></div>`:''}`;return}
+let spShareOpen=false,spStopArm=false,shCopied=false,shCopyT=0;
+const shareUrl=t=>location.origin+location.pathname+'#join='+t.invite;
+// 複製邀請連結：剪貼簿 → 舊方法 → 選起來讓使用者自己複製；每一種都有回饋
+async function copyInvite(t,quiet){const url=shareUrl(t);let ok=false;
+  try{await navigator.clipboard.writeText(url);ok=true}catch(e){}
+  if(!ok){const i=$('shUrl');if(i){i.focus();i.select();i.setSelectionRange(0,url.length);try{ok=document.execCommand('copy')}catch(e){}}}
+  if(ok){shCopied=true;clearTimeout(shCopyT);shCopyT=setTimeout(()=>{shCopied=false;drawShare()},2500);drawShare();if(!quiet)toast('已複製邀請連結，貼給旅伴就可以了')}
+  else if(!quiet){const i=$('shUrl');if(i){i.focus();i.select()}toast('沒辦法自動複製，連結已經選起來了，請自己按複製')}
+  return ok}
+function drawShare(){const box=$('spShare'),keep=$('shName')?$('shName').value:null,had=document.activeElement&&document.activeElement.id==='shName';const html=shareHtml();
+  if(box.dataset.h===html)return;box.dataset.h=html;box.innerHTML=html;if(keep!==null&&$('shName')){$('shName').value=keep;if(had)$('shName').focus()}}
+function shareHtml(){const t=tripBy(spTag);
+  if(!gReady||!(cfg&&cfg.g)){return gReady?'<p class="hint" style="margin:-4px 0 10px">用 Google 帳戶登入後，可以邀請旅伴用自己的手機一起記。</p>':''}
+  if(!t){return `<button type="button" class="shl" id="shOpen"><span>🔗</span><span><b>邀請旅伴用自己的手機一起記</b><small>大家各自記，所有人的帳自動同步，一筆只要記一次</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${spShareOpen?`<div class="spcard shp"><p class="hint" style="margin:0 0 8px">會在你的雲端硬碟建立一份「Maneki Neko 分帳・${esc(spTag)}」，旅伴打開邀請連結、用自己的 Google 帳戶登入就能加入。他們只看得到這趟旅行的分帳，看不到你的個人帳。</p><label class="lbl" for="shName" style="margin:0 0 4px">旅伴看到的你叫什麼</label><form id="shForm" class="tripf" style="margin:0"><input class="fld" id="shName" maxlength="12" value="${esc((LS.get('myName','')||(cfg.email||'').split('@')[0]).slice(0,12))}"><button class="btn pri" style="flex:none">建立邀請連結</button></form></div>`:''}`}
   const joined=t.people.filter(p=>p.joined).map(p=>p.name);
-  box.innerHTML=`<button type="button" class="shl on" id="shOpen"><span>🔗</span><span><b>共享中${t.owner?'':'（'+esc(t.ownerEmail)+' 發起）'}</b><small>${joined.length?esc(joined.join('、'))+' 已加入':'還沒有旅伴加入，把邀請連結傳給他們'}</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${t.broken?`<p class="hint" style="color:var(--acc)">暫時讀不到共享分帳（${esc(t.broken)}）</p>`:''}${spShareOpen?`<div class="spcard shp">
+  const url=shareUrl(t);return `<button type="button" class="shl on" id="shOpen"><span>🔗</span><span><b>共享中${t.owner?'':'（'+esc(t.ownerEmail)+' 發起）'}</b><small>${joined.length?esc(joined.join('、'))+' 已加入':'還沒有旅伴加入，把邀請連結傳給他們'}</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${t.broken?`<p class="hint" style="color:var(--acc)">暫時讀不到共享分帳（${esc(t.broken)}）</p>`:''}${spShareOpen?`<div class="spcard shp">
     <p class="hint" style="margin:0 0 8px">你在這趟旅行叫「${esc(t.me)}」。把邀請連結傳給還沒加入的旅伴，他們打開後用自己的 Google 帳戶登入、選自己的名字就加入了。</p>
-    <div class="shrow"><button type="button" class="btn pri" id="shSend">傳邀請連結</button><a class="btn" href="${esc(t.sheetUrl)}" target="_blank" rel="noopener">打開分帳表</a></div>
+    <label class="lbl" for="shUrl" style="margin:0 0 4px">邀請連結</label><div class="shlink"><input id="shUrl" readonly value="${esc(url)}" aria-label="邀請連結"><button type="button" class="btn pri" id="shCopy">${shCopied?'✓ 已複製':'複製'}</button></div>
+    <div class="shrow">${navigator.share?'<button type="button" class="btn" id="shSend">傳給旅伴…</button>':''}<a class="btn" href="${esc(t.sheetUrl)}" target="_blank" rel="noopener"${navigator.share?'':' style="grid-column:1/-1"'}>打開分帳表</a></div>
     <button type="button" class="lnk" id="shStop" style="margin-top:10px;color:${spStopArm?'var(--acc)':'var(--mute)'};font-size:13px">${t.owner?(spStopArm?'再按一次：停止共享（分帳搬回你自己的帳，旅伴就看不到了）':'停止共享'):(spStopArm?'再按一次：退出這趟旅行（你記的紀錄會留著）':'退出這趟旅行')}</button></div>`:''}`}
 $('spShare').addEventListener('click',async e=>{const t=tripBy(spTag);
   if(e.target.closest('#shOpen')){spShareOpen=!spShareOpen;spStopArm=false;drawShare();return}
-  if(e.target.closest('#shSend')){const url=location.origin+location.pathname+'#join='+t.invite,text='一起用 Maneki Neko 記 #'+t.tag+' 的分帳：';
-    if(navigator.share){try{await navigator.share({title:'Maneki Neko 旅伴分帳',text,url})}catch(err){}}else{try{await navigator.clipboard.writeText(text+url);toast('已複製邀請連結')}catch(err){prompt('複製這個邀請連結',url)}}return}
+  if(e.target.closest('#shCopy')){copyInvite(t);return}
+  if(e.target.closest('#shUrl')){e.target.select();return}
+  if(e.target.closest('#shSend')){try{await navigator.share({title:'Maneki Neko 旅伴分帳',text:'一起用 Maneki Neko 記 #'+t.tag+' 的分帳：',url:shareUrl(t)})}catch(err){}return}
   if(e.target.closest('#shStop')){if(!spStopArm){spStopArm=true;drawShare();return}spStopArm=false;await tripCall({action:'tripLeave',trip:t.id},t.owner?'已停止共享，分帳搬回你自己的帳':'已退出 #'+t.tag)}});
 $('spShare').addEventListener('submit',async e=>{e.preventDefault();const name=$('shName').value.trim().replace(/[,，、#\s]+/g,'');if(!name||name===ME){toast('請輸入你的名字');return}
   if((members[spTag]||[]).includes(name)){toast('旅伴裡已經有「'+name+'」，換一個名字');return}
   LS.set('myName',name);const b=e.target.querySelector('button');b.disabled=true;b.textContent='建立中…';
-  if(await tripCall({action:'tripShare',tag:spTag,name},'已開始共享，把邀請連結傳給旅伴')){spShareOpen=true;drawShare()}b.disabled=false;b.textContent='建立邀請連結'});
+  const j=await tripCall({action:'tripShare',tag:spTag,name},null);b.disabled=false;b.textContent='建立邀請連結';
+  if(j){spShareOpen=true;drawShare();const t=tripBy(spTag);const ok=t&&await copyInvite(t,true);toast(ok?'邀請連結建立好了，也複製好了，貼給旅伴就可以':'邀請連結建立好了，按「複製」傳給旅伴')}});
 // 共享旅行的動作要等伺服器回覆，先把還沒上傳的紀錄一起送出
 async function tripCall(body,ok){if(syncing){await new Promise(r=>setTimeout(r,600))}
   try{const sent=outbox.slice();const j=await api({...body,ops:sent});if(body.action==='batch'){}outbox=outbox.slice(sent.length);LS.set('outbox',outbox);
-    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:j.splits||[],members:j.members||{},backup:j.backup||server.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);rebuild();toast(ok);return j}
-  catch(e){toast('沒有成功：'+e.message);return null}}
+    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:j.splits||[],members:j.members||{},backup:j.backup||server.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);rebuild();if(ok)toast(ok);return j}
+  catch(e){toast(e.code==='bad_action'?'登入伺服器還是舊版：請先把新的 worker.js 部署到 Cloudflare':'沒有成功：'+e.message);return null}}
 $('spPayerC').addEventListener('click',e=>{const b=e.target.closest('[data-py]');if(!b)return;$('spPayer').value=b.dataset.py;drawSplit()});
 $('spAddBtn').onclick=()=>{$('spForm').hidden=false;drawSplit();$('spItem').focus()};
 $('spCancel').onclick=()=>{$('spForm').hidden=true;drawSplit()};
@@ -1446,7 +1459,7 @@ if(cfg&&cfg.g&&gReady)setTimeout(async()=>{if(cfg.sheet&&cfg.quick)return;try{co
 // new version check: when you come back to the app, reload if a newer build is online
 const BUILD=document.querySelector('meta[name=build]').content;let lastChk=0;
 async function checkUpdate(){if(Date.now()-lastChk<60000)return;lastChk=Date.now();try{const t=await (await fetch('./index.html?b='+Date.now(),{cache:'no-store'})).text();const m=t.match(/<meta name="build" content="([^"]+)"/);
-  if(m&&m[1]!==BUILD){const busy=!$('scrim').hidden||!$('setScrim').hidden||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);if(!busy)location.reload();else toast('有新版本，關掉畫面後會自動更新')}}catch(e){}}
+  if(m&&m[1]!==BUILD){const busy=[...document.querySelectorAll('.scrim')].some(x=>!x.hidden)||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);if(!busy)location.reload();else toast('有新版本，關掉畫面後會自動更新')}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});setTimeout(checkUpdate,4000);
 }
 </script>
