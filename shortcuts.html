@@ -43,59 +43,64 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--hero);margin-left:6px;vertical-align:2px}
 .back{display:inline-block;margin-bottom:14px;color:var(--acc);text-decoration:none;font-weight:700}
 .gm #kNote{display:none}
+.pick{margin:0 2px 8px;font-weight:700}
+.way{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:10px}
+.way>summary,.faq>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px 16px}
+.way>summary::-webkit-details-marker,.faq>summary::-webkit-details-marker{display:none}
+.way>summary::after,.faq>summary::after{content:"›";margin-left:auto;color:var(--mute);font-size:22px;transition:transform .2s}
+.way[open]>summary::after,.faq[open]>summary::after{transform:rotate(90deg)}
+.way svg{flex:none;width:36px;height:36px;padding:7px;border-radius:11px;background:var(--hero);fill:none;stroke:var(--acc);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.way summary b{display:block;font-size:16px}.way summary small{display:block;font-size:13px;color:var(--mute)}
+.way ol{padding:0 12px 4px}.way ol>li{background:var(--bg);border:0}
+.done{margin:10px 16px 16px;font-weight:700;color:var(--acc)}
+.faq{margin-top:18px;border-top:1px solid var(--line)}.faq>summary{padding:14px 2px;font-weight:700}.faq p{margin:0 2px 12px;font-size:14px;color:var(--mute)}.faq p b{display:block;color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
-<a class="back" href="./#home">‹ 回到記帳</a>
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
-<header><img src="icons/icon-192.png" alt=""><div><h1>自動記帳捷徑</h1><div class="note">用 Siri、Apple Pay 或銀行通知記帳，記進來先放「待確認」</div></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><h1>自動記帳</h1><div class="note">設定一次，之後刷卡或跟 Siri 說一句就記好</div></div></header>
 
-<p class="lead">iPhone 的「捷徑」App 可以在你用 Apple Pay 付款、或收到銀行 LINE 通知時，自動把金額和店家送到你的記帳表。記進來的紀錄會標成<b>待確認</b>，你在 App 首頁點「確認」補上分類就好。同一家店之後會自動沿用上次的分類。</p>
+<div class="kv" id="kv"><div><span>你的網址</span><code id="vUrl">（用 Google 登入 App 後會出現）</code><button type="button" data-cp="vUrl">複製</button></div></div>
+<p class="note" style="margin:6px 2px 18px">下面每種做法都要貼這個網址。只放在自己手機裡，不要給別人。</p>
 
-<div class="kv" id="kv"><div><span>網址</span><code id="vUrl">（用 Google 登入 App 後這裡會出現）</code><button type="button" data-cp="vUrl">複製</button></div></div>
-<p class="note" id="gNote">捷徑只要貼上面這一個網址。這個網址等於你的記帳表鑰匙，只放在自己手機的捷徑裡；外流的話，到 App 設定重新產生一個。</p>
-
-<p class="note">手機是英文介面的話，看每一步灰色的英文名稱。</p>
-
-<h2>最快：用 Siri 記帳 <span class="tag">任何 iPhone</span></h2>
-<p class="note" style="margin-top:-4px">對 Siri 說捷徑的名字，它會問多少錢、買什麼，說完就記好。也可以設在動作按鈕或「輕點背面」，按一下就跳出來。</p>
+<p class="pick">選一種你想用的：</p>
+<details class="way"><summary><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg><span><b>跟 Siri 說「記帳」</b><small>說多少錢、買什麼就記好・約 3 分鐘</small></span></summary>
 <ol>
-<li><b>開「捷徑」App → 「捷徑」分頁 → 右上角 ＋</b><span class="en">Shortcuts → Shortcuts tab → +</span><p>幫捷徑取名字，<b>Siri 就是聽這個名字</b>，要用你 Siri 的語言：Siri 是英文就取 <b>Log expense</b>，對它說「Hey Siri, log expense」；Siri 是中文就取「記帳」。</p></li>
-<li><b>加動作「要求輸入」</b><span class="en">Ask for Input</span><p>輸入類型選<b>數字</b>（Number），提示填「How much?」或「多少錢？」。</p></li>
-<li><b>再加一個「要求輸入」</b><span class="en">Ask for Input</span><p>類型選<b>文字</b>（Text），提示填「What for?」或「買什麼？」。英文 Siri 聽寫英文最準，例如說 lunch、coffee、Uber。</p></li>
-<li><b>加動作「取得 URL 內容」</b><span class="en">Get Contents of URL</span><p>網址、POST、JSON 的設定同下面做法一，欄位填：</p>
-<table><tr><td>amount</td><td>變數：第一個「提供的輸入」<span class="en">Provided Input</span>（多少錢）</td></tr><tr><td>merchant</td><td>變數：第二個「提供的輸入」<span class="en">Provided Input</span>（買什麼）</td></tr><tr><td>card</td><td>文字：你最常用的帳戶名稱，例如<b>現金</b>（要和 App 裡的名字一樣；不填就在確認時選）</td></tr></table></li>
-<li><b>讓 Siri 回你一句</b><p>Siri 是英文的話，加「朗讀文字」<span class="en">Speak Text</span>，內容打 <b>Logged</b>，後面插入兩個「提供的輸入」，例如「Logged 120 for lunch」。英文的 Siri 念不了中文，所以不要念 App 回傳的訊息。<br>Siri 是中文的話，可以改用「取得辭典值」<span class="en">Get Dictionary Value</span>，鍵填 <b>message</b>，再「朗讀文字」，它會念「已記帳 $120・午餐…」。</p></li>
-<li><b>（可選）放到動作按鈕或輕點背面</b><p>設定 › 動作按鈕 › 捷徑<span class="en">Settings › Action Button › Shortcut</span>；或設定 › 輔助使用 › 觸控 › 輕點背面 › 輕點兩下<span class="en">Settings › Accessibility › Touch › Back Tap › Double Tap</span>，選你的捷徑。</p></li>
+<li><b>捷徑 App 右上角 ＋，取名「記帳」</b><span class="en">Shortcuts → + · 英文 Siri 取名 Log expense</span></li>
+<li><b>加「要求輸入」，類型選數字</b><span class="en">Ask for Input · Number</span></li>
+<li><b>再加一個「要求輸入」，類型選文字</b><span class="en">Ask for Input · Text</span></li>
+<li><b>加「取得 URL 內容」，貼上網址</b><span class="en">Get Contents of URL</span><p>點「顯示更多」，方法改 POST、要求本文選 JSON，加兩個欄位：</p>
+<table><tr><td>amount</td><td>第一個「提供的輸入」<span class="en">Provided Input</span></td></tr><tr><td>merchant</td><td>第二個「提供的輸入」</td></tr></table></li>
 </ol>
-<p class="note">同一個說法（例如 lunch）第二次之後會自動用你上次選的分類。記進來一樣先放「待確認」。</p>
+<p class="done">完成！對 Siri 說「記帳」試試看。</p>
+</details>
 
-<h2>做法一：Apple Pay 刷卡就記 <span class="tag">iOS 17 以上</span></h2>
+<details class="way"><summary><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M3 10h18M7 14.5h4"/></svg><span><b>Apple Pay 刷卡就記</b><small>iOS 17 以上・約 2 分鐘</small></span></summary>
 <ol>
-<li><b>開「捷徑」App → 下方「自動化」→ 右上角 ＋</b><span class="en">Shortcuts → Automation → +</span><p>往下找到<b>「交易」</b><span class="en">Transaction</span>，選你要自動記的卡（可以多選），然後選<b>「立即執行」</b><span class="en">Run Immediately</span>。</p></li>
-<li><b>新增動作「取得 URL 內容」</b><span class="en">Get Contents of URL</span><p>網址貼上上面的<b>網址</b>。點「顯示更多」<span class="en">Show More</span>，方法<span class="en">Method</span>改成 <b>POST</b>，要求本文<span class="en">Request Body</span>選 <b>JSON</b>，加入下面幾個欄位：</p>
-<table><tr><td>amount</td><td>變數「捷徑輸入」<span class="en">Shortcut Input</span>→ 點它改成<b>金額</b><span class="en">Amount</span></td></tr><tr><td>merchant</td><td>變數「捷徑輸入」→ 改成<b>商家</b><span class="en">Merchant</span></td></tr><tr><td>card</td><td>變數「捷徑輸入」→ 改成<b>卡片</b><span class="en">Card or Pass</span></td></tr></table></li>
-<li><b>（可選）讓它跳通知告訴你記了什麼</b><p>加動作「取得辭典值」<span class="en">Get Dictionary Value</span>，鍵填 <b>message</b>（對象是「取得 URL 內容」的結果），再加「顯示通知」<span class="en">Show Notification</span>放這個值。通知是用看的，中文顯示沒問題，會像「已記帳 $1250・7-ELEVEN（我的信用卡，到 App 確認）」。</p></li>
-<li><b>試一次</b><p>用 Apple Pay 付一筆小額，回到 Maneki Neko，首頁會出現「有 1 筆自動記帳等你確認」。</p></li>
+<li><b>捷徑 App 下方「自動化」→ ＋ →「交易」</b><span class="en">Automation → + → Transaction</span><p>選你的卡，再選「立即執行」<span class="en">Run Immediately</span>。</p></li>
+<li><b>加「取得 URL 內容」，貼上網址</b><span class="en">Get Contents of URL</span><p>點「顯示更多」，方法改 POST、要求本文選 JSON，加三個欄位，都選「捷徑輸入」<span class="en">Shortcut Input</span>再點它改成：</p>
+<table><tr><td>amount</td><td>金額<span class="en">Amount</span></td></tr><tr><td>merchant</td><td>商家<span class="en">Merchant</span></td></tr><tr><td>card</td><td>卡片<span class="en">Card or Pass</span></td></tr></table></li>
 </ol>
+<p class="done">完成！下次刷 Apple Pay，App 首頁會出現「待確認」。</p>
+</details>
 
-<h2>做法二：銀行 LINE 通知就記 <span class="tag">iOS 27 以上</span></h2>
+<details class="way"><summary><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span><b>銀行 LINE 通知就記</b><small>iOS 27 以上・約 2 分鐘</small></span></summary>
 <ol>
-<li><b>自動化 → ＋ → 「通知」</b><span class="en">Automation → + → Notification</span><p>App 選 <b>LINE</b>，在「內容包含」填銀行官方帳號常用的字，例如<b>「消費」</b>或<b>「刷卡」</b>（銀行通知本身是中文，照中文填），選「立即執行」<span class="en">Run Immediately</span>。</p></li>
-<li><b>新增動作「取得 URL 內容」</b><span class="en">Get Contents of URL</span><p>設定同做法一，但欄位改成：</p>
-<table><tr><td>text</td><td>變數「捷徑輸入」→ 改成通知的<b>內文</b><span class="en">Body</span></td></tr></table>
-<p>系統會從通知文字裡找金額、店家和卡片。</p></li>
-<li><b>第一次記到某張卡時，在 App 裡選一次帳戶</b><p>系統會從通知讀出金額、幣別、店家和卡號末四碼。第一次遇到的卡會顯示「帳戶待選」，你在首頁的「待確認」幫它選好帳戶，之後同一張卡就會自動認得，不用設定關鍵字。外幣消費（例如日圓）會用當天匯率換成台幣，原本的金額留在備註。</p></li>
+<li><b>「自動化」→ ＋ →「通知」，App 選 LINE</b><span class="en">Automation → + → Notification</span><p>「內容包含」填<b>消費</b>，再選「立即執行」。這樣只有銀行的消費通知會觸發。</p></li>
+<li><b>加「取得 URL 內容」，貼上網址</b><span class="en">Get Contents of URL</span><p>方法 POST、本文 JSON，只加一個欄位：</p>
+<table><tr><td>text</td><td>「捷徑輸入」改成<b>內文</b><span class="en">Body</span></td></tr></table></li>
 </ol>
+<p class="done">完成！第一次遇到的卡，在 App 選一次帳戶，之後就自動認得。</p>
+</details>
 
-<h2>要知道的事</h2>
-<ul class="note">
-<li>Apple Pay 和 LINE 通知都設好也沒關係：同金額、30 分鐘內的第二則只會把缺的卡片或店家補到第一筆，不會再記一次；6 小時內的會照記，但標成「【可能重複】」放在待確認，看一下是不是同一筆，是的話刪掉就好。</li><li>LINE 自動化一定要填「內容包含」（例如「消費」），這樣只有銀行的消費通知會觸發，朋友的訊息不會被送出去，也不會一直跑捷徑。</li>
-<li>捷徑偶爾會漏掉（手機很久沒解鎖、通知被收起來、網路不好），月底對帳單時看一下就好。</li>
-<li>不想用了：在 App 設定把「自動記帳（待確認）」關掉，再刪掉捷徑的自動化。</li>
-</ul>
+<details class="faq"><summary>常見問題</summary>
+<p><b>記進來之後呢？</b>會先放在首頁的「待確認」，點一下確認就好。同一家店會自動沿用上次的分類。</p>
+<p><b>Apple Pay 和 LINE 都設了會重複嗎？</b>不會。30 分鐘內同金額的第二則只會補資料；6 小時內的會標「可能重複」讓你看一下。</p>
+<p><b>外幣呢？</b>會自動換成台幣，原本的金額留在備註。</p>
+<p><b>不想用了？</b>到 App 設定關掉「自動記帳」，再刪掉捷徑就好。</p>
+</details>
 </main>
 <script>
 let c=null;try{c=JSON.parse(localStorage.getItem('ledger.cfg'))}catch(e){}

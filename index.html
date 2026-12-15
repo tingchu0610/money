@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v43">
+<meta name="build" content="ledger-v44">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -423,7 +423,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .pad{display:grid;grid-template-columns:repeat(3,72px);gap:14px 26px;justify-content:center;margin:10px auto 6px}
 .pad>button{width:72px;height:72px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:500 26px/1 var(--nf);color:var(--ink)}
 .pad>button:active{background:var(--sel)}.pad>button.pk{border:0;background:none;font-size:22px;display:grid;place-items:center}
-.feat.sub{padding-left:14px;border-left:2px solid var(--line);margin-left:4px}
+.feat:has(+.lockbox){border-bottom:0}.lockbox{margin:0 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}.lrow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:10px 14px;background:none;border:0;font:inherit;color:inherit;text-align:left;min-height:52px}.lrow+.lrow{border-top:1px solid var(--line)}.lrow b{display:block;font-weight:500;font-size:14px}.lrow small{display:block;font-size:12px;color:var(--mute);line-height:1.45}.lockbox button.lrow{cursor:pointer;padding:10px 14px;margin:0;height:auto;border-radius:0;color:var(--ink);background:none;box-shadow:none;font-size:14px;justify-content:space-between}.lrow i{font-style:normal;color:var(--mute);font-size:20px;line-height:1}
 .lock img{border-radius:22px}.lock p{font-size:17px;font-weight:600;margin:0}.lock .btn{min-width:200px}.lock small{color:var(--mute);font-size:13px;min-height:1em}
 .set hr{border:0;border-top:1px solid var(--line);margin:18px 0 6px}
 .themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -640,7 +640,7 @@ let cfg=LS.get('cfg',null);
 const FEATS=[
  ['review','自動記帳（待確認）','用 iPhone 捷徑在刷卡時自動記，記進來先放「待確認」'],
  ['tags','旅行／專案標籤','備註加 #標籤（例如 #北海道），統計整趟花多少；旅行中新紀錄自動加'],
- ['lock','App 鎖','打開 App 時要輸入 4 位數密碼，也可以用 Face ID']];
+ ['lock','App 鎖','打開 App 時要輸入 4 位數密碼']];
 const FEAT_DEF={recent:1,repeat:1,bills:1,accBudget:1,catBudget:1,review:1,split:0,trends:1,calendar:1,lock:0,tags:1};
 let feat={...FEAT_DEF,...LS.get('feat',{})};
 const ALWAYS=new Set(['recent','repeat','bills','accBudget','catBudget','trends','calendar']);
@@ -1304,10 +1304,11 @@ $('feats').addEventListener('click',async e=>{const b=e.target.closest('[data-ft
   if(k==='split'&&on&&!accounts.some(a=>a.name===PACC))queue({op:'account',name:PACC,group:'其他'});
   drawFeats();render()});
 $('pName').addEventListener('change',()=>{partner=$('pName').value.trim()||'伴侶';LS.set('partner',partner);render()});
-$('bkSw').onclick=async()=>{const on=$('bkSw').getAttribute('aria-checked')!=='true';$('bkSw').disabled=true;
-  try{const j=await api({action:'backup',on});server.backup=j.backup;LS.set('cache',server);toast(on?'已開啟每月自動備份，剛剛先備份了一份':'已關閉自動備份')}
-  catch(err){toast('設定失敗：'+err.message)}
-  $('bkSw').disabled=false;drawFeats()};
+$('bkSw').onclick=async()=>{const sw=$('bkSw'),on=sw.getAttribute('aria-checked')!=='true';if(sw.dataset.busy)return;sw.dataset.busy=1;
+  sw.setAttribute('aria-checked',on);toast(on?'已開啟每月自動備份，第一份正在背景備份':'已關閉自動備份');
+  try{const j=await api({action:'backup',on});server.backup=j.backup;LS.set('cache',server)}
+  catch(err){sw.setAttribute('aria-checked',!on);toast('設定沒有成功：'+err.message)}
+  delete sw.dataset.busy;drawFeats()};
 
 // app lock — local only: stops someone picking up your phone; the data in your Sheet is not encrypted
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -1321,8 +1322,9 @@ const bioName=()=>/iPhone|iPad|Macintosh/.test(navigator.userAgent)?(/iPhone|iPa
 async function bioEnroll(){try{
   const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Maneki Neko'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'App 鎖',displayName:'Maneki Neko App 鎖'},
     pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged',requireResidentKey:false},attestation:'none',hints:['client-device'],timeout:60000}});
-  LS.set('lockId',b64u(c.rawId));return true}catch(e){toast(e&&e.name==='NotAllowedError'?'沒有開啟 '+bioName()+'，之後用密碼解鎖':'這台裝置不能用 '+bioName()+'，用密碼解鎖就好');return false}}
-function lockRows(){const bio=!!LS.get('lockId','');return `<div class="feat sub"><span><b>${bioName()} 解鎖</b><small>${bio?'開啟中，解鎖時按鍵盤左下角的按鈕':'用'+bioName()+'就不用每次輸入密碼'}</small></span><button type="button" class="tgl" id="bioSw" role="switch" aria-checked="${bio}" aria-label="${bioName()} 解鎖"></button></div><div class="feat sub"><span><b>更改密碼</b></span><button type="button" class="btn" id="pinChange" style="height:34px;font-size:14px">更改</button></div>`}
+  LS.set('lockId',b64u(c.rawId));bioFail=false;return true}catch(e){bioFail=isIOS;toast(isIOS?'沒有開啟 '+bioName()+'，看設定裡的說明':e&&e.name==='NotAllowedError'?'沒有開啟 '+bioName()+'，之後用密碼解鎖':'這台裝置不能用 '+bioName()+'，用密碼解鎖就好');drawFeats();return false}}
+var bioFail=false,isIOS=/iPhone|iPad/.test(navigator.userAgent);
+function lockRows(){const bio=!!LS.get('lockId',''),n=bioName();return `<div class="lockbox"><div class="lrow"><span><b>${n} 解鎖</b><small>${bio?'已開啟':bioFail?'iPhone 要把解鎖鑰匙存在「密碼」App。到 設定 › 一般 › 自動填寫與密碼（AutoFill &amp; Passwords），打開「密碼」，再試一次':'不用每次輸入密碼'}</small></span><button type="button" class="tgl" id="bioSw" role="switch" aria-checked="${bio}" aria-label="${n} 解鎖"></button></div><button type="button" class="lrow lnk" id="pinChange"><b>更改密碼</b><i>›</i></button></div>`}
 $('feats').addEventListener('click',async e=>{
   if(e.target.closest('#pinChange')){openPin('new');return}
   const b=e.target.closest('#bioSw');if(!b)return;

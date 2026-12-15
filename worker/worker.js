@@ -14,7 +14,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-15.5';
+const VERSION = '2026-12-15.6';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 3;
@@ -617,7 +617,7 @@ async function quickUrl(env, u, origin) {
   return origin + '/quick/' + u.qt;
 }
 
-async function api(env, body, origin) {
+async function api(env, body, origin, ctx) {
   const u = await userBySession(env, body.session);
   const a = body.action;
   if (a === 'logout') { await env.LEDGER.delete('s:' + await sha(body.session)); return { ok: true }; }
@@ -680,8 +680,15 @@ async function api(env, body, origin) {
     return { ...snap, ...extra };
   }
   if (a === 'backup') {
-    if (body.on) await backupNow(env, u); else { u.backup = { on: false, last: (u.backup && u.backup.last) || '' }; await putJ(env, 'u:' + u.sub, u); }
-    return { ok: true, backup: u.backup };
+    // 開關先存好馬上回覆；第一次備份（複製整份表要幾秒）在背景做
+    const last = (u.backup && u.backup.last) || '';
+    u.backup = { on: !!body.on, last };
+    await putJ(env, 'u:' + u.sub, u);
+    if (body.on) {
+      const job = backupNow(env, u).catch(e => console.log('backup failed', u.sub, e.code || e.message));
+      if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+    }
+    return { ok: true, backup: { on: !!body.on, last } };
   }
   throw new AppError('bad_action');
 }
@@ -704,7 +711,7 @@ async function quick(env, qt, body) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const cors = { 'Access-Control-Allow-Origin': env.APP_ORIGIN || '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
     if (env.DEV_ORIGIN && req.headers.get('Origin') === env.DEV_ORIGIN) cors['Access-Control-Allow-Origin'] = env.DEV_ORIGIN;
@@ -723,7 +730,7 @@ export default {
       let body = {};
       try { body = JSON.parse(await req.text() || '{}'); } catch (e) { return reply({ ok: false, error: 'bad_json' }, 400); }
       if (url.pathname === '/auth/exchange') return reply(await exchange(env, body));
-      if (url.pathname === '/api') return reply(await api(env, body, url.origin));
+      if (url.pathname === '/api') return reply(await api(env, body, url.origin, ctx));
       const qm = url.pathname.match(/^\/quick\/([A-Za-z0-9_-]{16,64})$/);
       if (qm) return reply(await quick(env, qm[1], body));
       return reply({ ok: false, error: 'not_found' }, 404);
