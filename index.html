@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v58">
+<meta name="build" content="ledger-v59">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -115,6 +115,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
     <svg class="ct" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M220 210c10-60 60-80 110-70s70-30 80-60"/><path d="M250 210c10-45 50-60 90-52s60-25 70-50"/><path d="M285 210c8-30 35-40 65-35s45-18 55-38"/><path d="M320 210c6-18 22-24 42-21s30-10 38-24"/><path d="M180 -10c-10 40 20 60 70 55s90 15 160 0"/></g></svg>
     <small>本月支出</small>
     <div class="big num" id="hOut">$0</div>
+    <button type="button" class="hbud" id="hBud"></button>
     <div class="row">
       <div><span>收入</span><b class="num" id="hIn">$0</b></div>
       <div><span>結餘</span><b class="num" id="hBal">$0</b></div>
@@ -458,6 +459,10 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="ruleList"></div>
     <p class="hint">新增紀錄時打開「每月重複」，就會出現在這裡。</p></div>
     <hr>
+    <span class="lbl">每月總預算</span>
+    <div class="crn" id="budF"><input class="fld num" id="budIn" inputmode="numeric" enterkeyhint="done" placeholder="例如 40000，不設就留空" aria-label="每月總預算"><button type="button" class="btn" id="budSave">儲存</button></div>
+    <p class="hint">所有支出加起來的上限，首頁會顯示還剩多少。帳戶裡的預算是每張卡各自的上限，兩個分開算。</p>
+    <hr>
     <span class="lbl">功能開關</span>
     <div id="feats" class="feats"></div>
     <p class="hint" id="scLink" hidden>用 Siri 記帳、Apple Pay 刷卡自動記，都要在 iPhone 捷徑設定一次：<a href="shortcuts.html" style="color:var(--acc)">捷徑設定教學</a></p>
@@ -516,7 +521,11 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .dh{flex:none;width:32px;height:44px;display:grid;place-items:center;color:var(--mute);font-size:18px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;margin-left:-6px}
 .acr.lift{background:var(--card);box-shadow:0 6px 20px rgba(0,0,0,.12);border-radius:12px;position:relative;z-index:2}
 .delh{margin:4px 4px 8px;color:var(--acc)}
-.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}.ccg{display:flex;flex-wrap:wrap;gap:7px;margin:4px 0 14px}.ccg button{width:31px;height:31px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}.ccg button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}.crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
+.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}.ccg{display:flex;flex-wrap:wrap;gap:7px;margin:4px 0 14px}.ccg button{width:31px;height:31px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}.ccg button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}.hbud{position:relative;display:block;width:100%;margin:-6px 0 14px;padding:0;border:0;background:none;color:inherit;text-align:left;font-size:13px}
+.hbud .bt{display:flex;justify-content:space-between;gap:8px;color:var(--heroMute)}.hbud .bt b{color:var(--heroInk);font-weight:700}
+.hbud .bar{display:block;height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:6px;overflow:hidden}.hbud .bar i{display:block;height:100%;border-radius:99px;background:var(--heroInk)}
+.hbud.over .bar i{background:#ffd27a}.hbud .set{color:var(--heroMute);text-decoration:underline;text-underline-offset:3px}
+.crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
 .grps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.grps button{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px}.grps button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sws{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .sws button{width:100%;aspect-ratio:1;height:auto;border-radius:50%;border:2px solid transparent;padding:0}
@@ -929,6 +938,11 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
   for(const[t,d]of known)if(t&&!l.some(o=>o.tag===t))l.push({tag:t,out:0,n:0,first:d||todayStr(),last:d||todayStr(),cur:{},empty:1});
   l.sort((a,b)=>(trip&&b.tag===trip.tag)-(trip&&a.tag===trip.tag)||b.last.localeCompare(a.last));
   $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${spLine(o.tag)}${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
+function budTotal(){const p=server&&server.prefs;return (p&&Number(p.budget))||Number(LS.get('budget',0))||0}
+$('hBud').onclick=()=>{openSettings();setTimeout(()=>{const f=$('budIn');f.scrollIntoView({block:'center'});f.focus()},250)};
+async function saveBud(){const v=Math.max(0,Math.round(numv($('budIn').value)||0));LS.set('budget',v);server.prefs={...(server.prefs||{}),budget:v};LS.set('cache',server);render();$('budIn').blur();toast(v?'每月總預算設為 '+money(v):'已取消每月總預算');
+  try{const j=await api({action:'prefs',budget:v});if(j&&j.prefs){server.prefs=j.prefs;LS.set('cache',server)}}catch(err){}}
+$('budSave').onclick=saveBud;$('budIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveBud()}});
 function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
   const add=t=>{if(t&&!seen.has(t)){seen.add(t);l.push(t)}};if(trip)add(trip.tag);
   const act=t=>{let d='';for(const x of splits)if(x.tag===t&&x.date>d)d=x.date;const o=st.find(o=>o.tag===t);return o&&o.last>d?o.last:d};
@@ -999,7 +1013,10 @@ function render(){
     {const h=homeTrips(),inv=!h.includes('hTripTg')&&h.includes('hTripF');$('tripNote').innerHTML=inv?'':h;$('tripInvite').innerHTML=inv?h:''}
     {const bal=balances();const due=ALLACC.map(n=>[n,billInfo(n,bal[n]||0)]).filter(([,b])=>b&&b.billed>0&&b.due&&b.days<=7);
      $('billNote').innerHTML=due.map(([n,b])=>`<button type="button" data-pay="${esc(n)}"><span class="an">${ai(n)}<span>${esc(n)} ${b.days<0?'<b>已逾期</b>':mdStr(b.due)+' 前'}要繳 <b>${esc(fxAmt(b.billed,curOf(n)))}</b></span></span><span style="color:var(--acc)">繳款</span></button>`).join('')}
-    $('hOut').textContent=money(s.out);$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
+    $('hOut').textContent=money(s.out);{const B=budTotal(),n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,el=$('hBud');
+      if(!B){el.className='hbud';el.innerHTML='<span class="set">設定每月預算，看看還能花多少 ›</span>'}
+      else{const left=B-s.out,pc=Math.min(100,s.out/B*100),d=dim(Y,M-1),proj=cur&&n.getDate()<d?Math.round(s.out/n.getDate()*d):0;
+        el.className='hbud'+(left<0?' over':'');el.innerHTML=`<span class="bt"><span>${left>=0?'預算還剩 <b class="num">'+money(left)+'</b>':'已超出預算 <b class="num">'+money(-left)+'</b>'}</span><span class="num">${money(s.out)} / ${money(B)}</span></span><span class="bar"><i style="width:${pc}%"></i></span>${proj&&left>=0&&proj>B?`<span class="bt" style="margin-top:5px"><span>照這個速度，月底會花到 ${money(proj)}</span></span>`:''}`}}$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
     $('hPie').innerHTML=pie(s.byCat);
     $('hRecent').innerHTML=mt.length?mt.slice(0,8).map(t=>row(t,pend)).join(''):'<p class="empty">這個月還沒有紀錄，按下方 + 新增第一筆</p>';
   }
@@ -1100,7 +1117,7 @@ function renderCatBudget(s){const set=cats.filter(c=>c.kind==='out'&&c.budget>0)
     return `<div class="bd ${cls}"><div class="h"><b class="an"><span class="ci" style="background:${col(c.name)}">${svgI(catIcon(c.name))}</span>${esc(c.name)}</b><button data-cb="${esc(c.name)}">修改</button></div><div class="pg"><i style="width:${Math.min(100,pct)}%"></i></div><div class="m num"><span>已花 ${money(sp)} / ${money(b)}</span><span class="r">${sp>b?'超支 '+money(sp-b):'剩 '+money(b-sp)}</span></div></div>`}).join('')+
     (rest.length||set.length?`<form class="addb" id="addCB"><select class="fld" aria-label="分類">${cats.filter(c=>c.kind==='out').map(c=>`<option>${esc(c.name)}</option>`).join('')}</select><input class="fld num" inputmode="numeric" placeholder="每月金額" aria-label="每月預算（填 0 取消）"><button class="btn pri">設定分類預算</button></form>`:'')}
 $('cbBody').addEventListener('click',e=>{const b=e.target.closest('[data-cb]');if(!b)return;const f=$('addCB');f.querySelector('select').value=b.dataset.cb;f.querySelector('input').value=String(cats.find(c=>c.name===b.dataset.cb).budget||'');f.querySelector('input').focus()});
-$('cbBody').addEventListener('submit',e=>{e.preventDefault();const f=e.target;const n=f.querySelector('select').value,v=Math.max(0,Math.round(numv(f.querySelector('input').value)||0));
+$('cbBody').addEventListener('submit',e=>{e.preventDefault();const f=e.target,inp=f.querySelector('input');if(!inp.value.trim()){toast('請先填每月金額（填 0 是取消這個分類的預算）');inp.focus();return}const n=f.querySelector('select').value,v=Math.max(0,Math.round(numv(inp.value)||0));
   queue({op:'category',name:n,kind:'out',budget:v});toast(v?n+' 每月預算 '+money(v):n+' 預算已取消')});
 function renderBudget(s){
   s=s||sums(tx.filter(inMonth));
@@ -1270,7 +1287,7 @@ function connUI(){const g=cfg&&cfg.g,legacy=!!cfg&&!g;
   $('gOk').hidden=!(g&&cfg.sheet&&!needLogin);$('gMore').hidden=$('gOk').hidden;$('gEmail').textContent=g?cfg.email:'';$('gAv').textContent=g?(cfg.email||'?').slice(0,1).toUpperCase():'';$('gSheet').href=g&&cfg.sheetUrl||'#';
   $('connOk').hidden=!legacy||toG}
 let toG=false;
-function openSettings(){drawThemes();drawFeats();drawRules();connUI();status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
+function openSettings(){$('budIn').value=budTotal()||'';drawThemes();drawFeats();drawRules();connUI();status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
 function closeSettings(){$('setScrim').hidden=true;document.body.style.overflow=''}
 $('gear').onclick=openSettings;
 $('toGoogle').onclick=()=>{toG=true;connUI();toast('登入後選「我已經有記帳表」，挑你現在這一份，資料就會接過去')};

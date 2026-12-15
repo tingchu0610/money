@@ -14,7 +14,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-16.1';
+const VERSION = '2026-12-16.2';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 4;
@@ -248,7 +248,7 @@ function listSplits(m) {
 function listMembers(m) { const o = {}; m[MEM].forEach(r => { const t = str(r[0]).trim(); if (t) o[t] = names(r[1]); }); return o; }
 function snapshot(m, u) {
   return { ok: true, tx: listTx(m), accounts: listAccounts(m), rates: listRates(m), categories: listCats(m), rules: listRules(m), splits: listSplits(m), members: listMembers(m),
-    backup: { on: !!(u.backup && u.backup.on), last: (u.backup && u.backup.last) || '' } };
+    backup: { on: !!(u.backup && u.backup.on), last: (u.backup && u.backup.last) || '' }, prefs: { budget: (u.prefs && u.prefs.budget) || 0 } };
 }
 
 /* ---------- 寫入 ---------- */
@@ -685,6 +685,12 @@ async function api(env, body, origin, ctx) {
     const snap = await withTrips(env, u, snapshot(m, u));
     await save(token, m);
     return { ...snap, ...extra };
+  }
+  if (a === 'prefs') {   // 每月總預算等小設定，存在使用者記錄（不寫進記帳表）
+    const b = Math.max(0, Math.round(num(body.budget)));
+    u.prefs = { ...(u.prefs || {}), budget: b > 1e10 ? 0 : b };
+    await putJ(env, 'u:' + u.sub, u);
+    return { ok: true, prefs: u.prefs };
   }
   if (a === 'backup') {
     // 開關先存好馬上回覆；第一次備份（複製整份表要幾秒）在背景做
