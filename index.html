@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v50">
+<meta name="build" content="ledger-v51">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -472,7 +472,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="gMore" hidden>
       <hr><span class="lbl">帳號與隱私</span>
       <div class="mlist">
-        <button type="button" id="gQr"><span>重新產生自動記帳網址</span><small>網址外流時用，舊的捷徑要換成新網址</small></button>
+        <button type="button" id="gQr"><span>自動記帳網址外流了？</span><small>換一個新網址，舊的立刻失效；記得把捷徑裡的網址換掉</small></button>
         <a href="privacy.html"><span>隱私權政策</span><small>App 用了哪些資料、存在哪裡</small></a>
         <button type="button" id="gForget" class="warn"><span>刪除我的登入資料</span><small>刪掉伺服器上關於你的資料並登出，記帳表不會被刪</small></button>
       </div>
@@ -1019,7 +1019,7 @@ function render(){
      const cut=curM?pad(n.getDate()):curY?pad(n.getMonth()+1)+'-'+pad(n.getDate()):null;
      const pv=statY?sums(tx.filter(t=>{const d=String(t.date||'');return d.startsWith((Y-1)+'-')&&(!cut||d.slice(5)<=cut)})).out
        :(()=>{const d=new Date(Y,M-2,1),pre=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-';return sums(tx.filter(t=>{const x=String(t.date||'');return x.startsWith(pre)&&(!cut||x.slice(8)<=cut)})).out})();
-     const lbl=(statY?'去年':'上個月')+(cut?'同期':'');$('sCmp').innerHTML=pv>0?`比${lbl} ${ss.out>=pv?'多':'少'} <b>${Math.abs((ss.out-pv)/pv*100).toFixed(0)}%</b>（${lbl} ${money(pv)}）`:`${lbl}沒有支出紀錄`}
+     const lbl=(statY?'去年':'上個月')+(cut?'同期':'');$('sCmp').innerHTML=pv>0?(()=>{const d=ss.out-pv,pc=Math.abs(d/pv*100);return `比${lbl} ${d>=0?'多':'少'} <b>${money(Math.abs(d))}</b>${pc<=300?`（${pc.toFixed(0)}%）`:''} · ${lbl} ${money(pv)}`})():`${lbl}沒有支出紀錄`}
     $('sBarsSec').hidden=!statY;
     if(statY){
       const per=Array.from({length:12},(_,i)=>sums(tx.filter(t=>String(t.date||'').startsWith(Y+'-'+pad(i+1)))).out);
