@@ -6,8 +6,8 @@
 // 全部留空的話，App 只會顯示舊的 Apps Script 連線方式。
 window.LEDGER_CONFIG = {
   api: '',
-  clientId: '',
-  pickerKey: '',
-  appId: '',
+  clientId: '272187275464-6u8ud2vklpe374kpm3bhvs9921eb4t1t.apps.googleusercontent.com',
+  pickerKey: 'AIzaSyCcGl5H9JJfFZj9uGQvSf07QgshSj6BtfA',
+  appId: '272187275464',
   contact: ''   // 隱私權政策上的聯絡信箱
 };
