@@ -1,10 +1,61 @@
 # 我的記帳
 
-個人記帳 PWA，部署在 https://money.doublebearstudio.com
+手機優先的個人記帳 PWA。前端是一個沒有框架、沒有 build step 的靜態網站（GitHub Pages），資料存在**使用者自己的 Google 雲端硬碟**裡的一份 Google 試算表。
 
-- 支出、收入、轉帳（含手續費），退款可從支出扣回
-- 每月、每年分類圓餅圖，每月支出長條圖
-- 每個付款方式的每月預算
-- 可加到主畫面、離線也能打開；離線時新增的紀錄會在連上網路後自動上傳
+線上版：https://money.doublebearstudio.com
 
-資料不在這個 repo 裡，存在擁有者自己的 Google Sheet，透過 Google Apps Script 讀寫。
+## 架構
+
+```
+iPhone / 瀏覽器（PWA）
+  index.html ── 本機狀態（localStorage）＋離線佇列（outbox）
+      │  POST JSON（text/plain，免 CORS preflight）
+      ▼
+  登入伺服器：Cloudflare Worker（worker/worker.js）
+      │  Google OAuth（drive.file）＋ Sheets API／Drive API
+      ▼
+  使用者自己的 Google 試算表「我的記帳」
+```
+
+另一條舊路徑：使用者自己部署 Google Apps Script（`apps-script/Code.gs`）當 API，App 帶網址＋密鑰呼叫。兩條路徑的 API 動作和試算表格式完全相同，可以互換。
+
+### 設計重點
+- **資料不經手開發者**：只要求 `drive.file`（非敏感範圍），App 只碰得到自己建立、或使用者用 Google Picker 選給它的檔案。Worker 的 KV 只存 Google 帳戶 ID、email、AES-GCM 加密的 refresh token、試算表 ID、備份設定；不存帳目內容。
+- **離線優先**：每個修改都是一個 op（`upsert`、`delete`、`account`、`split`…）先進 outbox，畫面用「伺服器快照＋未送出的 ops」即時算出（`applyOps`），連上網路後批次送出（`action:'batch'`），伺服器回傳新快照。
+- **試算表就是資料庫**：分頁 `紀錄`、`預算`（帳戶）、`分類`、`固定收支`、`匯率`（GOOGLEFINANCE）、`分帳`、`旅伴`。使用者可以直接在試算表裡看、改、手動加列。
+- **衍生資料在前端算**：餘額、信用卡本期／未出帳、貸款本金利息拆分、固定收支補記、統計、分帳結清建議都在 `index.html` 裡計算；固定收支和貸款用確定性的 id（例如 `r_<規則>_<YYYYMM>`），重複執行不會記兩次。
+- **iPhone 主畫面 App 的登入**：OAuth 可能在 Safari 完成而不是回到 PWA，所以 App 帶一個隨機 `state`，在 `auth.html` 換完 token 後，Worker 把 session 暫存在這個 nonce 底下，PWA 輪詢 `/auth/poll` 取回。
+
+## 檔案
+
+| 檔案 | 內容 |
+|---|---|
+| `index.html` | 整個 App（HTML＋CSS＋JS 在同一個檔案） |
+| `sw.js` | Service worker：頁面走網路優先、其他走快取；`VERSION` 要和 `index.html` 的 `<meta name="build">` 一致，App 回到前景時發現新 build 會自動重新載入 |
+| `config.js` | 公開設定：Worker 網址、OAuth client ID、Picker API key、專案編號 |
+| `auth.html` | OAuth 回來的頁面，把授權碼交給 Worker |
+| `worker/worker.js` | 登入伺服器（Cloudflare Worker，ES module，無相依套件） |
+| `apps-script/Code.gs` | 自架用的 Google Apps Script 版 API |
+| `publish.html` | 發布者設定 Google Cloud＋Cloudflare 的步驟 |
+| `setup.html`、`shortcuts.html` | 使用者教學：Apps Script 連線、iPhone 捷徑自動記帳 |
+| `privacy.html`、`terms.html`、`about.html` | Google OAuth 發布需要的頁面 |
+
+## Worker API
+
+| 路徑 | 說明 |
+|---|---|
+| `POST /auth/exchange` `{code, state}` | 換 Google token，回傳 session |
+| `GET /auth/poll?n=<state>` | PWA 輪詢登入結果（一次性） |
+| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget` |
+| `POST /quick/<代碼>` `{amount, merchant, card}` 或 `{text}` | iPhone 捷徑自動記帳，記成「待確認」 |
+| Cron `0 19 * * *` | 每月 1 號替開啟備份的使用者複製一份試算表，保留 12 份 |
+
+需要的設定：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（secret）、`ENC_KEY`（secret，32 bytes base64）、`APP_ORIGIN`、`REDIRECT_URI`，KV 綁定 `LEDGER`。步驟見 `publish.html`。
+
+## 本機開發
+
+沒有 build。在這個資料夾跑任何靜態伺服器，例如 `python3 -m http.server 8765`，打開 http://localhost:8765 。`config.js` 留空時 App 只顯示 Apps Script 連線方式。
+
+## 授權
+
+目前未指定授權條款；要拿去用或改，先問作者。
