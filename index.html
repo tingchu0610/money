@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v45">
+<meta name="build" content="ledger-v46">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -66,9 +66,9 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 .dot.pend{background:var(--warn)}.dot.off{background:var(--mute)}
 .tr{display:flex;align-items:center;gap:6px}
 .mon{display:flex;align-items:center;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
-.mon button{width:34px;height:40px;border:0;background:none;border-radius:50%;font-size:20px;line-height:1}
+.mon button{width:34px;height:40px;border:0;background:none;border-radius:50%;display:grid;place-items:center;padding:0;color:var(--ink)}.mon button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
 .mon button:active{background:var(--sel)}
-.mon b{font-weight:800;padding:0 2px;white-space:nowrap;font-size:15px}
+.mon b{font-weight:800;padding:0 2px;white-space:nowrap;font-size:15px;line-height:40px}
 .gear{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center}
 .gear svg{width:22px;height:22px}
 .note{background:var(--note);border-radius:12px;padding:10px 14px;margin:0 0 12px;font-size:14px}
@@ -79,7 +79,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 <header class="top">
   <h1><span class="logo"><img src="icons/icon-192.png" alt="" data-logo><span class="dot off" id="dot" title="同步狀態"></span></span><svg class="wm" viewBox="0.00 0.00 139.00 67.06" role="img" aria-label="Maneki Neko"><path fill="currentColor" d="M0.0 24.0V0.0H4.59L13.57 14.91L22.42 0.0H26.98L27.05 24.0H21.84L21.80 9.6L14.74 21.46H12.24L5.21 9.90V24.0ZM29.26 24.0 39.95 0.0H45.44L56.17 24.0H50.34L48.22 18.85H37.07L34.95 24.0ZM46.47 14.63 42.66 5.45 38.86 14.63ZM58.34 24.0V0.0H62.94L74.87 14.57V0.0H80.36V24.0H75.80L63.83 9.42V24.0ZM85.72 24.0V0.0H103.86V4.45H91.24V9.66H102.38V13.98H91.24V19.54H104.30V24.0ZM108.40 24.0V0.0H113.92V11.21L124.55 0.0H130.72L120.77 10.69L131.30 24.0H124.82L117.14 14.57L113.92 17.93V24.0ZM133.44 24.0V0.0H139.0V24.0Z"/><path style="fill:var(--logoRed,#9E2118)" d="M0.0 66.5V34.0H6.22L22.37 53.73V34.0H29.80V66.5H23.63L7.42 46.76V66.5ZM35.66 66.5V34.0H60.22V40.03H43.14V47.09H58.22V52.94H43.14V60.46H60.82V66.5ZM64.97 66.5V34.0H72.44V49.18L86.83 34.0H95.19L81.73 48.48L95.98 66.5H87.20L76.80 53.73L72.44 58.28V66.5ZM113.26 67.05Q109.41 67.05 106.13 65.80Q102.86 64.55 100.47 62.27Q98.08 60.0 96.75 56.93Q95.43 53.87 95.43 50.25Q95.43 46.62 96.75 43.56Q98.08 40.5 100.49 38.22Q102.91 35.95 106.16 34.69Q109.41 33.44 113.21 33.44Q117.07 33.44 120.29 34.69Q123.52 35.95 125.91 38.22Q128.30 40.5 129.65 43.54Q130.99 46.58 130.99 50.25Q130.99 53.87 129.65 56.95Q128.30 60.04 125.91 62.29Q123.52 64.55 120.29 65.80Q117.07 67.05 113.26 67.05ZM113.21 60.65Q115.39 60.65 117.23 59.90Q119.06 59.16 120.46 57.77Q121.85 56.37 122.61 54.47Q123.38 52.57 123.38 50.25Q123.38 47.92 122.61 46.02Q121.85 44.12 120.48 42.72Q119.11 41.33 117.25 40.59Q115.39 39.84 113.21 39.84Q111.03 39.84 109.20 40.59Q107.36 41.33 105.97 42.72Q104.58 44.12 103.81 46.02Q103.04 47.92 103.04 50.25Q103.04 52.52 103.81 54.45Q104.58 56.37 105.95 57.77Q107.32 59.16 109.17 59.90Q111.03 60.65 113.21 60.65Z"/></svg></h1>
   <div class="tr">
-    <div class="mon" id="monBox"><button id="prev" aria-label="上個月">‹</button><b id="monLbl" class="num"></b><button id="next" aria-label="下個月">›</button></div>
+    <div class="mon" id="monBox"><button id="prev" aria-label="上個月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><b id="monLbl" class="num"></b><button id="next" aria-label="下個月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
     <button class="gear" id="gear" aria-label="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
@@ -779,8 +779,10 @@ function pie(byCat){
   const tot=e.reduce((s,[,v])=>s+v,0);
   if(!tot)return '<p class="empty">這段期間還沒有支出</p>';
   const C=2*Math.PI*70;let off=0;
-  const arcs=e.map(([k,v])=>{const len=v/tot*C;const s=`<circle data-dc="${esc(k)}" cx="100" cy="100" r="70" fill="none" stroke="${col(k)}" stroke-width="34" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=len;return s}).join('');
-  const leg=e.map(([k,v])=>`<li data-dc="${esc(k)}"><i style="background:${col(k)}"></i><span>${esc(k)}</span><b class="num">${money(v)}</b><span class="p num">${(v/tot*100).toFixed(1)}%</span></li>`).join('');
+  const pal=(THEMES[curTheme]||THEMES.muji).pal,used=new Set(),cc={};
+  e.forEach(([k])=>{let c=col(k);if(used.has(c))c=pal.find(x=>!used.has(x))||c;used.add(c);cc[k]=c});
+  const arcs=e.map(([k,v])=>{const len=v/tot*C;const s=`<circle data-dc="${esc(k)}" cx="100" cy="100" r="70" fill="none" stroke="${cc[k]}" stroke-width="34" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=len;return s}).join('');
+  const leg=e.map(([k,v])=>`<li data-dc="${esc(k)}"><i style="background:${cc[k]}"></i><span>${esc(k)}</span><b class="num">${money(v)}</b><span class="p num">${(v/tot*100).toFixed(1)}%</span></li>`).join('');
   return `<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="支出分類圓餅圖">${arcs}<text x="100" y="94" text-anchor="middle" font-size="13" fill="currentColor" opacity=".6">總支出</text><text x="100" y="118" text-anchor="middle" font-size="22" fill="currentColor" style="font-family:var(--nf);font-weight:var(--nw)">${money(tot)}</text></svg><ul class="leg">${leg}</ul></div>`;
 }
 function row(t,pend){
