@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v46">
+<meta name="build" content="ledger-v47">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -24,7 +24,7 @@
 *{box-sizing:border-box;min-width:0}
 @media (min-width:760px) and (hover:hover){
   body.frame{background:color-mix(in srgb,var(--ink) 7%,var(--bg))}
-  body.frame main{max-width:430px;min-height:100vh;background:var(--bg);box-shadow:0 0 0 1px var(--line),0 12px 48px rgba(0,0,0,.08)}
+  body.frame main{max-width:430px;min-height:100%;background:var(--bg);box-shadow:0 0 0 1px var(--line),0 12px 48px rgba(0,0,0,.08)}
   body.frame nav{left:50%;right:auto;width:430px;transform:translateX(-50%)}
   body.frame nav div,body.frame .sheet{max-width:430px}
 }
@@ -33,7 +33,10 @@ button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .num{font-family:var(--nf);font-variant-numeric:tabular-nums}
-main{max-width:620px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 110px)}
+html,body{height:100%;overflow:hidden}
+#scr{position:fixed;top:0;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
+body:has(.scrim:not([hidden])) #scr{overflow:hidden}
+main{max-width:620px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 44px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <script src="config.js"></script>
@@ -55,6 +58,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 </script>
 </head>
 <body>
+<div id="scr">
 <main>
 
 <style>
@@ -288,6 +292,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 </section>
 
 </main>
+</div>
 
 <!-- NAV -->
 <style>
@@ -1095,8 +1100,9 @@ function renderBudget(s){
 }
 
 // ---------- events ----------
-function setView(v){view=['home','list','stats','budget'].includes(v)?v:'home';render();window.scrollTo(0,0)}
+function setView(v){view=['home','list','stats','budget'].includes(v)?v:'home';render();$('scr').scrollTo(0,0)}
 addEventListener('hashchange',()=>setView(location.hash.slice(1)));
+document.querySelector('nav').addEventListener('click',e=>{const a=e.target.closest('[data-v]');if(a&&a.dataset.v===view&&location.hash.slice(1)===view)$('scr').scrollTo({top:0,behavior:'smooth'})});
 $('prev').onclick=()=>{fday=null;if(statY&&view==='stats')Y--;else if(--M<1){M=12;Y--}render()};
 $('next').onclick=()=>{fday=null;if(statY&&view==='stats')Y++;else if(++M>12){M=1;Y++}render()};
 $('sM').onclick=()=>{statY=false;$('sM').setAttribute('aria-pressed','true');$('sY').setAttribute('aria-pressed','false');render()};
