@@ -15,6 +15,10 @@ const BUDGET_SHEET = '預算';
 const RATE_SHEET = '匯率';
 const CAT_SHEET = '分類';
 const RULE_SHEET = '固定收支';
+const SPLIT_SHEET = '分帳';
+const MEMBER_SHEET = '旅伴';
+const SPLIT_HEAD = ['id', '旅行／專案', '日期', '項目', '金額', '幣別', '匯率（對台幣）', '付款人', '分給', '各自金額', '類型', '建立時間'];
+const MEMBER_HEAD = ['旅行／專案', '旅伴'];
 const RULE_HEAD = ['id', '類型', '金額', '分類', '帳戶／轉出', '轉入', '每月幾號', '備註', '已記到', '暫停'];
 const TZ = 'Asia/Taipei';
 const KIND_TO = { out: '支出', in: '收入', xfer: '轉帳' };
@@ -147,6 +151,9 @@ function doPost(e) {
           else if (op.op === 'categoryOrder') reorder_(sheet_(CAT_SHEET), op.keys, function (r) { return (String(r[1]).trim() === '收入' ? 'in' : 'out') + ':' + String(r[0]).trim(); });
           else if (op.op === 'rule') upsertRule_(op.rule);
           else if (op.op === 'ruleDelete') deleteRule_(op.id);
+          else if (op.op === 'split') upsertSplit_(op.s);
+          else if (op.op === 'splitDelete') deleteSplit_(op.id);
+          else if (op.op === 'members') setMembers_(op.tag, op.names);
         });
       } finally { lock.releaseLock(); }
       return out_(snapshot_());
@@ -159,7 +166,7 @@ function doPost(e) {
 
 function snapshot_() {
   const props = PropertiesService.getScriptProperties();
-  return { ok: true, tx: listTx_(), accounts: listAccounts_(), rates: listRates_(), categories: listCategories_(), rules: listRules_(),
+  return { ok: true, tx: listTx_(), accounts: listAccounts_(), rates: listRates_(), categories: listCategories_(), rules: listRules_(), splits: listSplits_(), members: listMembers_(),
     backup: { on: props.getProperty('BACKUP') === 'on', last: props.getProperty('BACKUP_LAST') || '' } };
 }
 
@@ -475,6 +482,90 @@ function deleteRule_(id) {
   if (!sh) return;
   const r = findRow_(sh, id);
   if (r > 0) sh.deleteRow(r);
+}
+
+/* ---------- 分頁「分帳」「旅伴」：和旅伴分開算的共同花費，不算進個人帳 ---------- */
+
+function tabWith_(name, head, color) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground(color);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function names_(v) {
+  return String(v || '').split(/[,，、]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+}
+
+function listSplits_() {
+  const sh = sheet_(SPLIT_SHEET);
+  if (!sh) return [];
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const res = [];
+  sh.getRange(2, 1, last - 1, SPLIT_HEAD.length).getValues().forEach(function (r) {
+    const id = String(r[0] || '').trim();
+    if (!id) return;
+    let shares = null;
+    try { const o = JSON.parse(String(r[9] || '')); if (o && typeof o === 'object') shares = o; } catch (err) {}
+    const cur = CUR_RE.test(String(r[5] || '').trim()) ? String(r[5]).trim() : 'TWD';
+    res.push({ id: id, tag: String(r[1] || '').trim(), date: dateStr_(r[2]), item: String(r[3] || ''), amt: num_(r[4]), cur: cur,
+      rate: cur === 'TWD' ? 1 : (num_(r[6]) || 0), payer: String(r[7] || '').trim(), among: names_(r[8]), shares: shares,
+      kind: String(r[10] || '').trim() === '還款' ? 'settle' : 'exp', ts: num_(r[11]) });
+  });
+  return res;
+}
+
+function upsertSplit_(x) {
+  if (!x || !x.id || !String(x.tag || '').trim()) return;
+  const sh = tabWith_(SPLIT_SHEET, SPLIT_HEAD, '#f5dfe1');
+  const cur = CUR_RE.test(String(x.cur || '')) ? String(x.cur) : 'TWD';
+  const row = [String(x.id), String(x.tag).trim(), dateStr_(x.date), String(x.item || ''), num_(x.amt), cur, cur === 'TWD' ? 1 : num_(x.rate),
+    String(x.payer || '').trim(), (x.among || []).map(String).join(','), x.shares ? JSON.stringify(x.shares) : '',
+    x.kind === 'settle' ? '還款' : '花費', num_(x.ts) || Date.now()];
+  let r = findRow_(sh, x.id);
+  if (r < 0) {
+    r = sh.getLastRow() + 1;
+    if (r > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 20);
+  }
+  sh.getRange(r, 1, 1, SPLIT_HEAD.length).setNumberFormats([['@', '@', '@', '@', '#,##0.##', '@', '0.####', '@', '@', '@', '@', '0']]).setValues([row]);
+}
+
+function deleteSplit_(id) {
+  const sh = sheet_(SPLIT_SHEET);
+  if (!sh) return;
+  const r = findRow_(sh, id);
+  if (r > 0) sh.deleteRow(r);
+}
+
+function listMembers_() {
+  const sh = sheet_(MEMBER_SHEET);
+  const res = {};
+  if (!sh || sh.getLastRow() < 2) return res;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) {
+    const tag = String(r[0] || '').trim();
+    if (tag) res[tag] = names_(r[1]);
+  });
+  return res;
+}
+
+/** names 空白＝刪掉這個旅行的旅伴設定 */
+function setMembers_(tag, names) {
+  tag = String(tag || '').trim();
+  if (!tag) return;
+  const sh = tabWith_(MEMBER_SHEET, MEMBER_HEAD, '#f5dfe1');
+  const list = (names || []).map(String).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+  let r = findRow_(sh, tag);
+  if (!list.length) { if (r > 0) sh.deleteRow(r); return; }
+  if (r < 0) {
+    r = sh.getLastRow() + 1;
+    if (r > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 20);
+  }
+  sh.getRange(r, 1, 1, 2).setNumberFormat('@').setValues([[tag, list.join(',')]]);
 }
 
 /* ---------- 自動記帳（iPhone 捷徑呼叫） ----------

@@ -1,5 +1,5 @@
 // 我的記帳 service worker：讓 App 離線也能打開
-const VERSION = 'ledger-v22';
+const VERSION = 'ledger-v23';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/favicon-64.png', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

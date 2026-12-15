@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v22">
+<meta name="build" content="ledger-v23">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>我的記帳</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -143,6 +143,13 @@ if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 .tg2{font-style:normal;color:var(--acc)}
 .trip{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;background:var(--card);font-size:14px;min-height:44px;margin-bottom:8px}
 .trip b{font-weight:700}.trip .btn{height:34px;padding:0 12px;font-size:14px}
+.spm{flex-wrap:wrap;margin-bottom:8px}.spm .chip{height:36px;padding:0 12px;font-size:14px}.spm .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.spm .chip i{font-style:normal;color:var(--mute);margin-left:6px}
+.spf{display:grid;gap:8px;margin-bottom:14px}.spl{flex:none;font-size:14px;color:var(--mute)}
+.spsum{background:var(--card);border-radius:16px;padding:12px 14px;margin:4px 0 14px}.spsum .tot{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}.spsum .tot b{font-size:20px}
+.spp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.spp small{grid-column:1/-1;color:var(--mute);font-size:12px}.spp .pos{color:var(--grow);font-weight:700}.spp .neg{color:var(--acc);font-weight:700}
+.spset{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px dashed var(--line);font-size:15px}.spset .btn{height:36px;font-size:14px;padding:0 12px}
+.spit{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:15px}.spit small{display:block;color:var(--mute);font-size:12px}.spit button{border:0;background:none;color:var(--mute);font-size:14px;min-height:40px}.spit button.arm{color:var(--acc);font-weight:700}
+.spcu{display:grid;grid-template-columns:5em minmax(0,1fr);gap:6px 8px;align-items:center;font-size:14px}.spcu .fld{height:40px}
 .tagl{display:grid;gap:8px}.tagi{background:var(--sel);border-radius:12px}.tagi.on{box-shadow:inset 0 0 0 2px var(--acc)}.tagi .tagh{display:flex;align-items:stretch}.tagi .tagh>button:first-child{flex:1}.tagi .more{flex:none;width:48px;border:0;background:none;color:var(--mute);font-size:20px}
 .tagi .live{display:inline-block;font-size:11px;font-weight:700;color:var(--accInk);background:var(--acc);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
 .taga{display:flex;gap:8px;flex-wrap:wrap;padding:0 12px 12px}.taga .btn{height:38px;font-size:14px;padding:0 14px}.taga .btn.arm{color:var(--acc);border-color:var(--acc);font-weight:700}.tagl .tagh>button:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;border:0;background:var(--sel);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink)}
@@ -476,6 +483,28 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="accList"></div>
   </div>
 </div>
+<div class="scrim" id="splitScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="spT">
+    <div class="grab"></div>
+    <div class="hd"><span class="hsp"></span><b id="spT">旅伴分帳</b><button type="button" class="done" id="spClose">完成</button></div>
+    <p class="hint" style="margin-top:0">跟旅伴一起花的錢在這裡分開算，不會算進你自己的帳。你自己刷卡付的錢，照平常記在帳裡就好。</p>
+    <span class="lbl">旅伴</span>
+    <div class="chips spm" id="spMem"></div>
+    <form class="tripf" id="spAddM" style="margin:0 0 6px"><input class="fld" id="spNewM" placeholder="加入旅伴，例如 媽媽" maxlength="12" aria-label="旅伴名字"><button class="btn" style="flex:none">加入</button></form>
+    <div id="spSum"></div>
+    <span class="lbl">新增共同花費</span>
+    <form id="spForm" class="spf" novalidate>
+      <input class="fld" id="spItem" placeholder="項目，例如 晚餐、飯店" maxlength="30" aria-label="項目">
+      <div class="drow"><input class="fld num" id="spAmt" inputmode="decimal" placeholder="金額" aria-label="金額"><select class="fld" id="spCur" aria-label="幣別" style="flex:none;width:7.5em"></select></div>
+      <div class="drow"><label class="spl">誰付的</label><select class="fld" id="spPayer" aria-label="誰付的"></select><input class="fld" type="date" id="spDate" aria-label="日期" style="flex:none;width:10.5em"></div>
+      <div class="lblr"><span class="lbl">分給誰</span><span><button type="button" class="lnk" id="spMode">改成自訂金額</button></span></div>
+      <div class="chips spm" id="spAmong"></div>
+      <div id="spCustom" hidden></div>
+      <button class="btn pri" style="width:100%">新增</button>
+    </form>
+    <div id="spList"></div>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <div id="lockScr" class="lock" hidden><img src="icons/icon-192.png" alt="" width="84" height="84"><p>我的記帳已上鎖</p><button type="button" class="btn pri" id="unlockB">用 Face ID 解鎖</button><small id="lockMsg"></small></div>
 
@@ -551,12 +580,12 @@ const dayN=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/8
 if(cfg&&cfg.url)cfg.url=cfg.url.replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//,'https://script.google.com/macros/s/');
 let server=LS.get('cache',{tx:[],accounts:null,at:0});
 let outbox=LS.get('outbox',[]);
-let rules=[],tx=[],budgets={},syncing=false,lastErr='',rates=LS.get('cache',{}).rates||{TWD:1};
+let splits=[],members={},rules=[],tx=[],budgets={},syncing=false,lastErr='',rates=LS.get('cache',{}).rates||{TWD:1};
 // 舊版 Apps Script 沒有回傳帳戶清單時，沿用最早的帳戶設定
 const normAcc=j=>Array.isArray(j.accounts)?j.accounts:DEFAULT_ACC.map(a=>({...a}));
 
 function applyOps(base,ops){
-  const m=new Map(base.tx.map(t=>[t.id,t]));const cs=(Array.isArray(base.categories)?base.categories:DEFAULT_CATS).map(c=>({...c}));const ru=(base.rules||[]).map(r=>({...r}));const ac=(base.accounts||DEFAULT_ACC).map(a=>({...a}));
+  const m=new Map(base.tx.map(t=>[t.id,t]));const cs=(Array.isArray(base.categories)?base.categories:DEFAULT_CATS).map(c=>({...c}));const ru=(base.rules||[]).map(r=>({...r}));const ac=(base.accounts||DEFAULT_ACC).map(a=>({...a}));const sp=(base.splits||[]).map(x=>({...x}));const mem={...(base.members||{})};
   const find=n=>ac.find(a=>a.name===n);
   for(const o of ops){
     if(o.op==='upsert')m.set(o.tx.id,o.tx);
@@ -570,13 +599,16 @@ function applyOps(base,ops){
     else if(o.op==='categoryOrder'){const p=new Map(o.keys.map((k,i)=>[k,i]));const key=c=>c.kind+':'+c.name;cs.sort((a,b)=>(p.has(key(a))?p.get(key(a)):1e6)-(p.has(key(b))?p.get(key(b)):1e6))}
     else if(o.op==='rule'){const i=ru.findIndex(r=>r.id===o.rule.id);if(i>=0)ru[i]={...o.rule};else ru.push({...o.rule})}
     else if(o.op==='ruleDelete'){const i=ru.findIndex(r=>r.id===o.id);if(i>=0)ru.splice(i,1)}
+    else if(o.op==='split'){const i=sp.findIndex(x=>x.id===o.s.id);if(i>=0)sp[i]={...o.s};else sp.push({...o.s})}
+    else if(o.op==='splitDelete'){const i=sp.findIndex(x=>x.id===o.id);if(i>=0)sp.splice(i,1)}
+    else if(o.op==='members'){if(o.names&&o.names.length)mem[o.tag]=[...o.names];else delete mem[o.tag]}
   }
-  return {tx:[...m.values()],accounts:ac,categories:cs,rules:ru};
+  return {tx:[...m.values()],accounts:ac,categories:cs,rules:ru,splits:sp,members:mem};
 }
-function rebuild(){const v=applyOps(server,outbox);tx=v.tx;accounts=v.accounts;cats=v.categories;rules=v.rules;OUT=cats.filter(c=>c.kind==='out').map(c=>c.name);INC=cats.filter(c=>c.kind==='in').map(c=>c.name);rates={TWD:1,...(server.rates||{})};
+function rebuild(){const v=applyOps(server,outbox);tx=v.tx;accounts=v.accounts;cats=v.categories;rules=v.rules;splits=v.splits;members=v.members;OUT=cats.filter(c=>c.kind==='out').map(c=>c.name);INC=cats.filter(c=>c.kind==='in').map(c=>c.name);rates={TWD:1,...(server.rates||{})};
   budgets=Object.fromEntries(accounts.filter(a=>a.budget>0).map(a=>[a.name,a.budget]));
   ACC=GROUPS.map(g=>[g,accounts.filter(a=>(GROUPS.includes(a.group)?a.group:'其他')===g).map(a=>a.name)]).filter(g=>g[1].length);
-  ALLACC=ACC.flatMap(g=>g[1]);fillAccSelects();render();status();if(!$('accScrim').hidden)drawAccList();if(!$('catScrim').hidden)drawCatMgr();if(!$('setScrim').hidden)drawRules();if(!$('scrim').hidden)drawCats()}
+  ALLACC=ACC.flatMap(g=>g[1]);fillAccSelects();render();status();if(!$('accScrim').hidden)drawAccList();if(!$('catScrim').hidden)drawCatMgr();if(!$('setScrim').hidden)drawRules();if(!$('scrim').hidden)drawCats();if(!$('splitScrim').hidden)drawSplit()}
 const pendingIds=()=>new Set(outbox.filter(o=>o.op==='upsert').map(o=>o.tx.id));
 
 async function api(body){
@@ -593,7 +625,7 @@ async function sync(){
     let j;
     if(outbox.length){const sent=outbox.slice();j=await api({action:'batch',ops:sent});outbox=outbox.slice(sent.length);LS.set('outbox',outbox)}
     else j=await api({action:'list'});
-    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],backup:j.backup||server.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';
+    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||server.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';
   }catch(e){lastErr=e.message||'無法連線'}
   syncing=false;rebuild();
   if(outbox.length&&!lastErr)setTimeout(sync,300);
@@ -692,22 +724,73 @@ $('advB').onclick=()=>{const h=!$('adv').hidden;$('adv').hidden=h;$('advB').setA
 $('adv').addEventListener('input',()=>{const nv=id=>{const v=$(id).value.trim();return v===''?'':numv(v)};adv={min:nv('aMin'),max:nv('aMax'),from:$('aFrom').value,to:$('aTo').value,acc:$('aAcc').value};render()});
 $('aClr').onclick=()=>{['aMin','aMax','aFrom','aTo','aAcc'].forEach(i=>$(i).value='');adv={};render()};
 const kfmt=v=>{v=Math.round(v);const a=Math.abs(v);return (v<0?'-':'')+(a>=1e6?(a/1e6).toFixed(a>=1e7?0:1)+'M':a>=1e4?(a/1e3).toFixed(0)+'k':a.toLocaleString())};
+// ---------- 旅伴分帳 ----------
+let spTag=null,spCustom=false,spAmong=null,spDel=null;
+const ME='我';
+const spPeople=tag=>[ME,...(members[tag]||[])];
+const spTwd=x=>(Number(x.amt)||0)*(x.cur&&x.cur!=='TWD'?(Number(x.rate)||rates[x.cur]||1):1);
+function splitCalc(tag){const items=splits.filter(x=>x.tag===tag),ppl=spPeople(tag),b={};
+  const get=p=>b[p]||(b[p]={paid:0,share:0,sent:0,recv:0});ppl.forEach(get);let total=0;
+  for(const x of items){const v=spTwd(x);
+    if(x.kind==='settle'){get(x.payer).sent+=v;get(x.among[0]).recv+=v;continue}
+    total+=v;get(x.payer).paid+=v;
+    if(x.shares&&Object.keys(x.shares).length){const sum=Object.values(x.shares).reduce((a,c)=>a+Number(c),0)||1;for(const[p,a]of Object.entries(x.shares))get(p).share+=v*Number(a)/sum}
+    else{const l=x.among&&x.among.length?x.among:ppl;for(const p of l)get(p).share+=v/l.length}}
+  const net=Object.fromEntries(Object.entries(b).map(([p,o])=>[p,o.paid-o.share+o.sent-o.recv]));
+  const cr=Object.entries(net).filter(e=>e[1]>0.5).sort((a,c)=>c[1]-a[1]).map(e=>[...e]),db=Object.entries(net).filter(e=>e[1]<-0.5).sort((a,c)=>a[1]-c[1]).map(e=>[...e]),pay=[];
+  let i=0,j=0;while(i<db.length&&j<cr.length){const v=Math.min(-db[i][1],cr[j][1]);pay.push({from:db[i][0],to:cr[j][0],amt:Math.round(v)});db[i][1]+=v;cr[j][1]-=v;if(db[i][1]>-0.5)i++;if(cr[j][1]<0.5)j++}
+  return {items,b,net,total,pay}}
+function openSplit(tag){spTag=tag;spCustom=false;spAmong=null;spDel=null;$('spT').textContent='分帳 #'+tag;$('spDate').value=todayStr();$('spItem').value='';$('spAmt').value='';
+  $('spCur').innerHTML=Object.keys(rates).filter(c=>CURS.includes(c)).map(c=>`<option value="${c}">${c} ${CURNAME[c]||''}</option>`).join('');$('spCur').value='TWD';
+  drawSplit();$('splitScrim').hidden=false;document.body.style.overflow='hidden'}
+function closeSplit(){$('splitScrim').hidden=true;document.body.style.overflow='';render()}
+function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTag);if(!spAmong)spAmong=[...ppl];spAmong=spAmong.filter(p=>ppl.includes(p));
+  $('spMem').innerHTML=ppl.map(p=>`<span class="chip" aria-pressed="false">${esc(p)}${p===ME?'':`<button type="button" class="lnk" data-rmm="${esc(p)}" aria-label="移除 ${esc(p)}" style="margin-left:6px;color:var(--mute)">✕</button>`}</span>`).join('');
+  const pv=$('spPayer').value;$('spPayer').innerHTML=ppl.map(p=>`<option>${esc(p)}</option>`).join('');$('spPayer').value=ppl.includes(pv)?pv:ME;
+  $('spAmong').innerHTML=ppl.map(p=>`<button type="button" class="chip" data-am="${esc(p)}" aria-pressed="${spAmong.includes(p)}">${esc(p)}</button>`).join('');
+  $('spMode').textContent=spCustom?'改成平分':'改成自訂金額';$('spCustom').hidden=!spCustom;
+  if(spCustom){const old={};$('spCustom').querySelectorAll('input').forEach(i=>old[i.dataset.cu]=i.value);$('spCustom').innerHTML='<div class="spcu">'+spAmong.map(p=>`<span>${esc(p)}</span><input class="fld num" inputmode="decimal" data-cu="${esc(p)}" value="${esc(old[p]||'')}" placeholder="0">`).join('')+'</div>'}
+  $('spSum').innerHTML=c.items.length?`<div class="spsum"><div class="tot"><span>共同花費</span><b>${money(c.total)}</b></div>${ppl.map(p=>{const o=c.b[p]||{paid:0,share:0},n=c.net[p]||0;return `<div class="spp"><span>${esc(p)}</span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'應收 '+money(n):n<-0.5?'應付 '+money(-n):'已平衡'}</span><small>付了 ${money(o.paid)} · 該負擔 ${money(o.share)}${o.sent||o.recv?` · 已還 ${money(o.sent)} · 已收 ${money(o.recv)}`:''}</small></div>`}).join('')}
+    ${c.pay.length?'<span class="lbl" style="margin-top:8px">怎麼結清最簡單</span>'+c.pay.map(x=>`<div class="spset"><span>${esc(x.from)} → ${esc(x.to)} <b>${money(x.amt)}</b></span><button type="button" class="btn" data-settle2="${esc(x.from)}|${esc(x.to)}|${x.amt}">已還</button></div>`).join(''):'<p class="hint" style="margin:6px 0 0">大家都結清了。</p>'}</div>`:(ppl.length<2?'<p class="hint">先加入一起旅行的人，再記共同花費。</p>':'');
+  $('spList').innerHTML=c.items.length?'<span class="lbl">紀錄</span>'+[...c.items].sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0)).map(x=>`<div class="spit"><span>${x.kind==='settle'?`${esc(x.payer)} 還 ${esc(x.among[0])}`:esc(x.item||'共同花費')}<small>${mdStr(new Date(x.date+'T00:00:00'))} · ${x.kind==='settle'?'還款':esc(x.payer)+' 付 · '+(x.shares?'自訂分配':'分給 '+((x.among&&x.among.length)||ppl.length)+' 人')}</small></span><span style="text-align:right"><b class="num">${esc(fxAmt(x.amt,x.cur||'TWD'))}</b>${x.cur&&x.cur!=='TWD'?`<small>≈ ${money(spTwd(x))}</small>`:''}</span><button type="button" data-spdel="${esc(x.id)}" class="${spDel===x.id?'arm':''}">${spDel===x.id?'確定刪除':'刪除'}</button></div>`).join(''):''}
+$('spClose').onclick=closeSplit;$('splitScrim').addEventListener('click',e=>{if(e.target===$('splitScrim'))closeSplit()});
+$('spAddM').addEventListener('submit',e=>{e.preventDefault();const n=$('spNewM').value.trim().replace(/[,，、\s]+/g,'');if(!n)return;const l=members[spTag]||[];if(n===ME||l.includes(n)){toast('已經有「'+n+'」了');return}
+  queue({op:'members',tag:spTag,names:[...l,n]});spAmong=[...(spAmong||[]),n];$('spNewM').value='';toast('加入了「'+n+'」')});
+$('spMem').addEventListener('click',e=>{const b=e.target.closest('[data-rmm]');if(!b)return;const n=b.dataset.rmm;
+  if(splits.some(x=>x.tag===spTag&&(x.payer===n||(x.among||[]).includes(n)||(x.shares&&n in x.shares)))){toast('「'+n+'」已經有分帳紀錄，先刪掉相關紀錄才能移除');return}
+  queue({op:'members',tag:spTag,names:(members[spTag]||[]).filter(x=>x!==n)})});
+$('spAmong').addEventListener('click',e=>{const b=e.target.closest('[data-am]');if(!b)return;const p=b.dataset.am;spAmong=spAmong.includes(p)?spAmong.filter(x=>x!==p):[...spAmong,p];drawSplit()});
+$('spMode').onclick=()=>{spCustom=!spCustom;drawSplit()};
+$('spForm').addEventListener('submit',e=>{e.preventDefault();const amt=numv($('spAmt').value),cur=$('spCur').value;
+  if(!(amt>0)){toast('請輸入金額');return}if(!spAmong.length){toast('至少選一個人分');return}
+  let shares=null;if(spCustom){shares={};let sum=0;$('spCustom').querySelectorAll('input').forEach(i=>{const v=numv(i.value)||0;if(v>0){shares[i.dataset.cu]=v;sum+=v}});
+    if(Math.abs(sum-amt)>0.01){toast('自訂金額加起來是 '+sum+'，要等於 '+amt);return}}
+  const x={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),tag:spTag,date:$('spDate').value||todayStr(),item:$('spItem').value.trim(),amt,cur,rate:cur==='TWD'?1:(rates[cur]||1),payer:$('spPayer').value,among:shares?Object.keys(shares):[...spAmong],shares,kind:'exp',ts:Date.now()};
+  $('spCustom').innerHTML='';queue({op:'split',s:x});$('spItem').value='';$('spAmt').value='';toast('已記下 '+(x.item||'共同花費')+' '+fxAmt(amt,cur))});
+$('spSum').addEventListener('click',e=>{const b=e.target.closest('[data-settle2]');if(!b)return;const [from,to,a]=b.dataset.settle2.split('|');
+  queue({op:'split',s:{id:'s'+Date.now().toString(36),tag:spTag,date:todayStr(),item:'還款',amt:+a,cur:'TWD',rate:1,payer:from,among:[to],shares:null,kind:'settle',ts:Date.now()}});toast(from+' 還了 '+to+' '+money(+a))});
+$('spList').addEventListener('click',e=>{const b=e.target.closest('[data-spdel]');if(!b)return;const id=b.dataset.spdel;if(spDel!==id){spDel=id;drawSplit();return}spDel=null;queue({op:'splitDelete',id});toast('已刪除')});
+
 let tagOpen=null,tagDel=null;
 function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=tagStats();
   if(trip&&!l.some(o=>o.tag===trip.tag))l.unshift({tag:trip.tag,out:0,n:0,first:trip.since,last:trip.since,cur:{},empty:1});
   l.sort((a,b)=>(trip&&b.tag===trip.tag)-(trip&&a.tag===trip.tag)||b.last.localeCompare(a.last));
-  $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n?'再按一次：'+o.n+' 筆紀錄拿掉這個標籤':'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
+  $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
+function moveSplits(from,to){const ops=[];for(const x of splits)if(x.tag===from)ops.push(to?{op:'split',s:{...x,tag:to}}:{op:'splitDelete',id:x.id});
+  if(members[from]){if(to)ops.push({op:'members',tag:to,names:members[from]});ops.push({op:'members',tag:from,names:[]})}
+  if(ops.length){outbox.push(...ops);LS.set('outbox',outbox);rebuild();sync()}}
 function retag(from,to){const re=new RegExp('\\s*#'+from.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[\\s#])','g');const ops=[];
   for(const t of tx)if(tagsOf(t).includes(from)){let n=String(t.note||'').replace(re,'').trim();if(to&&!tagsOf({note:n}).includes(to))n=(n?n+' ':'')+'#'+to;ops.push({op:'upsert',tx:{...t,note:n}})}
   if(ops.length){outbox.push(...ops);LS.set('outbox',outbox);rebuild();sync()}return ops.length}
 $('tagList').addEventListener('click',e=>{const t=e.target;
+  const sb=t.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
   const m=t.closest('[data-tmore]');if(m){tagOpen=tagOpen===m.dataset.tmore?null:m.dataset.tmore;tagDel=null;drawTags();return}
   if(t.closest('[data-tend]')){toast('#'+trip.tag+' 結束了，之後的紀錄不會再自動加標籤');trip=null;LS.set('trip',null);tagOpen=null;render();return}
   const st=t.closest('[data-tstart]');if(st){const prev=trip&&trip.tag;trip={tag:st.dataset.tstart,since:todayStr()};LS.set('trip',trip);tagOpen=null;toast((prev?'#'+prev+' 結束，':'')+'#'+trip.tag+' 進行中');render();return}
   const rn=t.closest('[data-tren]');if(rn){const from=rn.dataset.tren,to=(prompt('新的名稱',from)||'').trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!to||to===from)return;
-    const n=retag(from,to);if(trip&&trip.tag===from){trip.tag=to;LS.set('trip',trip)}tagOpen=to;toast('#'+from+' 改名為 #'+to+(n?'，'+n+' 筆紀錄一起改好':''));render();return}
+    const n=retag(from,to);moveSplits(from,to);if(trip&&trip.tag===from){trip.tag=to;LS.set('trip',trip)}tagOpen=to;toast('#'+from+' 改名為 #'+to+(n?'，'+n+' 筆紀錄一起改好':''));render();return}
   const dl=t.closest('[data-tdel]');if(dl){const g=dl.dataset.tdel;if(tagDel!==g){tagDel=g;drawTags();return}
-    const n=retag(g,'');if(trip&&trip.tag===g){trip=null;LS.set('trip',null)}tagOpen=null;tagDel=null;toast('已刪除 #'+g+(n?'，'+n+' 筆紀錄拿掉了這個標籤（紀錄本身還在）':''));render()}});
+    const n=retag(g,'');moveSplits(g,'');if(trip&&trip.tag===g){trip=null;LS.set('trip',null)}tagOpen=null;tagDel=null;toast('已刪除 #'+g+(n?'，'+n+' 筆紀錄拿掉了這個標籤（紀錄本身還在）':''));render()}});
 $('tripF').addEventListener('submit',e=>{e.preventDefault();const g=$('tripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;const prev=trip&&trip.tag!==g?trip.tag:null;trip={tag:g,since:todayStr()};LS.set('trip',trip);$('tripIn').value='';toast((prev?'#'+prev+' 結束，':'')+'開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
 function drawTrends(){$('trWrap').hidden=!F('trends');$('nwWrap').hidden=!F('trends');if(!F('trends'))return;
   const ms=[];for(let i=5;i>=0;i--){const d=new Date(Y,M-1-i,1);ms.push([d.getFullYear(),d.getMonth()+1])}
@@ -761,7 +844,7 @@ function render(){
     if(showCal){drawCal();if(fday)l=l.filter(t=>t.date===fday)}
     if(fcat){const pre=fcat.m?fcat.y+'-'+pad(fcat.m):fcat.y+'-';l=sortTx(tx).filter(t=>t.cat===fcat.cat&&String(t.date||'').startsWith(pre)&&(!ql||[t.acc,t.note,String(t.amt)].join(' ').toLowerCase().includes(ql)))}
     if(ftag){const o=tagStats().find(o=>o.tag===ftag);if(o){const d=dayN(o.first,o.last),top=Object.entries(o.byCat).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=Math.max(1,...top.map(e=>e[1]));
-      $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><div class="k"><span>總共<b>${money(o.out)}</b></span><span>${d} 天<b>${money(o.out/d)}/天</b></span><span>筆數<b>${o.n}</b></span></div><div class="hb">${top.map(([k,v])=>`<div><span>${esc(k)}</span><s><i style="width:${v/mx*100}%;background:${col(k)}"></i></s><b class="num">${money(v)}</b></div>`).join('')}</div></div>`}}
+      $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><div class="k"><span>總共<b>${money(o.out)}</b></span><span>${d} 天<b>${money(o.out/d)}/天</b></span><span>筆數<b>${o.n}</b></span></div><div class="hb">${top.map(([k,v])=>`<div><span>${esc(k)}</span><s><i style="width:${v/mx*100}%;background:${col(k)}"></i></s><b class="num">${money(v)}</b></div>`).join('')}</div></div>`}}
     else $('fCatChip').innerHTML=frev?`<div class="fcat"><span><b>${l.length}</b> 筆待確認 · 點一筆補分類，按「確認」</span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:fcat?`<div class="fcat"><span class="an"><span class="ci" style="background:${col(fcat.cat)}">${svgI(catIcon(fcat.cat))}</span>${esc(fcat.cat)} · ${fcat.m?fcat.y+'年'+fcat.m+'月':fcat.y+'年'} · 共 <b>${money(sums(l).out)}</b></span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:'';
     if(filt!=='all')l=l.filter(t=>t.kind===filt);
     $('lBody').innerHTML=grouped(l,pend);
@@ -796,7 +879,7 @@ document.addEventListener('click',e=>{if(e.target.closest('#tripEnd')){toast('#'
   if(e.target.closest('#revGo')){frev=true;fcat=null;q='';$('q').value='';location.hash='list';render()}});
 document.addEventListener('click',e=>{const d=e.target.closest('[data-dc]');if(!d)return;const k=d.dataset.dc;if(k==='手續費')return;
   fcat={cat:k,y:Y,m:(view==='stats'&&statY)?0:M};q='';$('q').value='';filt='all';$('fChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.f==='all'));location.hash='list';render()});
-$('fCatChip').addEventListener('click',e=>{if(e.target.closest('[data-clr]')){fcat=null;frev=false;ftag=null;render()}});
+$('fCatChip').addEventListener('click',e=>{const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}if(e.target.closest('[data-clr]')){fcat=null;frev=false;ftag=null;render()}});
 function balances(cut){const b={};for(const a of accounts)b[a.name]=Number(a.opening)||0;
   const add=(n,v)=>{if(!n)return;b[n]=(b[n]||0)+v};
   for(const t of tx){if(cut&&String(t.date)>cut)continue;const a=Number(t.amt)||0;
@@ -1018,7 +1101,7 @@ $('setForm').addEventListener('submit',async e=>{
   if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)){toast('網址要是 https://script.google.com/… 開頭');return}
   if(!key){toast('請輸入密鑰');return}
   const prev=cfg;cfg={url,key};$('cSave').disabled=true;$('cSave').textContent='連線中…';
-  try{const j=await api({action:'list'});LS.set('cfg',cfg);server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],backup:j.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';rebuild();closeSettings();toast('已連接，共 '+server.tx.length+' 筆紀錄');if(outbox.length)sync()}
+  try{const j=await api({action:'list'});LS.set('cfg',cfg);server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';rebuild();closeSettings();toast('已連接，共 '+server.tx.length+' 筆紀錄');if(outbox.length)sync()}
   catch(err){cfg=prev;const m=String(err.message||err);toast(/load failed|failed to fetch|networkerror|unexpected token|json/i.test(m)?'連線失敗：Apps Script 沒有回應。請確認部署時「誰可以存取」是「所有人」':'連線失敗：'+m)}
   $('cSave').disabled=false;$('cSave').textContent='連線並儲存';
 });
