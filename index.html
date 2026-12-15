@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v51">
+<meta name="build" content="ledger-v52">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -109,7 +109,6 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 @media(max-width:380px){.pie{grid-template-columns:1fr}.pie svg{max-width:190px;margin:0 auto}}
 </style>
 <section id="v-home">
-  <div id="tripNote"></div>
   <div id="revNote"></div>
   <div id="billNote"></div>
   <div class="hero">
@@ -123,6 +122,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
     </div>
   </div>
   <div class="sec"><h2>本月支出分類</h2><div id="hPie"></div></div>
+  <div id="tripNote"></div>
   <div class="sec"><h2>最近紀錄 <a href="#list">全部</a></h2><div id="hRecent"></div></div>
   <div id="tripInvite"></div>
 </section>
@@ -171,7 +171,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 .spset{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.spset .btn{height:34px;font-size:13px;padding:0 12px}.spft{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}.spft i{font-style:normal;color:var(--mute);margin:0 2px}
 .spit{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:15px}.spit small{display:block;color:var(--mute);font-size:12px}.spit button{border:0;background:none;color:var(--mute);font-size:14px;min-height:40px}.spit button.arm{color:var(--acc);font-weight:700}
 .spcu{display:grid;grid-template-columns:5em minmax(0,1fr);gap:6px 8px;align-items:center;font-size:14px}.spcu .fld{height:40px}
-.tagl{display:grid;gap:8px}.tagi{background:var(--sel);border-radius:12px}.tagi.on{box-shadow:0 0 0 2px var(--acc)}.tagi .tagh{display:flex;align-items:stretch}.tagi .tagh>button:first-child{flex:1}.tagi .more{flex:none;width:48px;border:0;background:none;color:var(--mute);font-size:20px}
+.tagl{display:grid;gap:8px}.htrh{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;min-height:40px;text-align:left;font-size:15px;color:var(--ink)}.htrh>b{font:var(--hw) 17px/1.2 var(--hf);flex:none}.htrh span{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden}.htrh span b{color:var(--ink)}.htrh .live{font-style:normal;font-size:11px;font-weight:700;color:var(--accInk);background:var(--acc);border-radius:999px;padding:1px 8px}.htrh[aria-expanded=true] span{visibility:hidden}.htrh .chev{font-style:normal;color:var(--mute);font-size:20px;transition:transform .2s}.htrh[aria-expanded=true] .chev{transform:rotate(90deg)}.htra{display:block;margin-top:10px;font-size:14px;color:var(--acc);text-decoration:none;text-align:right}.tagi{background:var(--sel);border-radius:12px}.tagi.on{box-shadow:0 0 0 2px var(--acc)}.tagi .tagh{display:flex;align-items:stretch}.tagi .tagh>button:first-child{flex:1}.tagi .more{flex:none;width:48px;border:0;background:none;color:var(--mute);font-size:20px}
 .tagi .live{display:inline-block;font-size:11px;font-weight:700;color:var(--accInk);background:var(--acc);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
 .taga{display:flex;gap:8px;flex-wrap:wrap;padding:0 12px 12px}.taga .btn{height:38px;font-size:14px;padding:0 14px}.taga .btn.arm{color:var(--acc);border-color:var(--acc);font-weight:700}.tagl .tagh>button:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;border:0;background:var(--sel);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink)}
 .tagl small{grid-column:1/-1;color:var(--mute);font-size:12px}.tagl b{font-variant-numeric:tabular-nums}
@@ -930,9 +930,12 @@ function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),
   [...new Set([...splits.map(x=>x.tag),...Object.keys(members).filter(t=>(members[t]||[]).length)])].filter(Boolean).sort((a,b)=>act(b).localeCompare(act(a))).forEach(add);
   const top=l.slice(0,2);
   if(!top.length)return `<div class="sec htr"><h2>旅行・分帳</h2><p class="sub" style="margin:0 0 8px">出去玩時開一趟旅行：新紀錄自動算進這趟，也能邀朋友一起記、自動算誰該給誰。</p><form class="tripf" id="hTripF"><input class="fld" id="hTripIn" placeholder="例如 東京" aria-label="旅行名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>`;
-  return `<div class="sec htr"><h2>旅行・分帳 <a href="#stats" id="hTripAll">全部</a></h2><div class="tagl">${top.map(t=>{const o=st.find(o=>o.tag===t),live=trip&&trip.tag===t;
-    return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(t)}"><span>#${esc(t)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o?o.out:0)}</b><small>${o?o.n+' 筆紀錄':'還沒有紀錄'}${live?' · 新紀錄會自動加上 #'+esc(t):''}</small></button>${live?'<button type="button" class="more" id="tripEnd" style="width:auto;padding:0 14px;font-size:14px">結束</button>':''}</div>${spLine(t)||`<button type="button" class="tsp" data-tsplit="${esc(t)}"><span>旅伴分帳</span><span>加旅伴，一起分錢</span><i>›</i></button>`}</div>`}).join('')}</div></div>`}
-$('tripNote').addEventListener('click',e=>{const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
+  const t0=top[0],o0=st.find(o=>o.tag===t0),lv0=trip&&trip.tag===t0,open=LS.get('tripOpen',false);
+  const sum=`<button type="button" class="htrh" id="hTripTg" aria-expanded="${open}"><b>旅行・分帳</b><span>#${esc(t0)}${lv0?'<i class="live">進行中</i>':''} <b class="num">${money(o0?o0.out:0)}</b>${top.length>1?` <small>等 ${top.length} 趟</small>`:''}</span><i class="chev">›</i></button>`;
+  if(!open)return `<div class="sec htr">${sum}</div>`;
+  return `<div class="sec htr">${sum}<div class="tagl" style="margin-top:10px">${top.map(t=>{const o=st.find(o=>o.tag===t),live=trip&&trip.tag===t;
+    return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(t)}"><span>#${esc(t)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o?o.out:0)}</b><small>${o?o.n+' 筆紀錄':'還沒有紀錄'}${live?' · 新紀錄會自動加上 #'+esc(t):''}</small></button>${live?'<button type="button" class="more" id="tripEnd" style="width:auto;padding:0 14px;font-size:14px">結束</button>':''}</div>${spLine(t)||`<button type="button" class="tsp" data-tsplit="${esc(t)}"><span>旅伴分帳</span><span>加旅伴，一起分錢</span><i>›</i></button>`}</div>`}).join('')}</div><a href="#stats" id="hTripAll" class="htra">看全部旅行與專案 ›</a></div>`}
+$('tripNote').addEventListener('click',e=>{if(e.target.closest('#hTripTg')){LS.set('tripOpen',!LS.get('tripOpen',false));render();return}const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
   if(e.target.closest('#hTripAll')){e.preventDefault();location.hash='stats';setTimeout(()=>{const w=$('tagWrap');if(w&&!w.hidden)w.scrollIntoView({behavior:'smooth',block:'start'})},60)}});
 $('tripInvite').addEventListener('submit',e=>{if(e.target.id!=='hTripF')return;e.preventDefault();const g=$('hTripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);toast('開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
 function spLine(tag){if(!splits.some(x=>x.tag===tag))return '';const c=splitCalc(tag),n=c.net[ME]||0,k=c.pay.filter(x=>x.from===ME||x.to===ME);
