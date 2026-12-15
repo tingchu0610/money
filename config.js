@@ -5,7 +5,7 @@
 // appId：Google Cloud 專案編號（數字）
 // 全部留空的話，App 只會顯示舊的 Apps Script 連線方式。
 window.LEDGER_CONFIG = {
-  api: '',
+  api: 'https://money-api.db-370.workers.dev',
   clientId: '272187275464-6u8ud2vklpe374kpm3bhvs9921eb4t1t.apps.googleusercontent.com',
   pickerKey: 'AIzaSyCcGl5H9JJfFZj9uGQvSf07QgshSj6BtfA',
   appId: '272187275464',
