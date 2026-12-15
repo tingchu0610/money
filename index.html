@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v49">
+<meta name="build" content="ledger-v50">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -124,6 +124,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
   </div>
   <div class="sec"><h2>本月支出分類</h2><div id="hPie"></div></div>
   <div class="sec"><h2>最近紀錄 <a href="#list">全部</a></h2><div id="hRecent"></div></div>
+  <div id="tripInvite"></div>
 </section>
 
 <!-- LIST -->
@@ -560,7 +561,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
       <button class="btn pri" style="width:100%">新增</button>
     </form>
     <div id="spList"></div>
-    <p class="hint" style="margin-top:14px">這裡分開算大家一起花的錢，不會算進你自己的帳。你自己刷卡付的錢，照平常記在帳裡就好。</p>
+    <p class="hint" style="margin-top:14px">這裡只用來算「誰該給誰多少」。你自己刷卡或付現的錢，照平常記帳（自動記帳也會記），所以這趟的花費一樣會算進你的支出。</p>
   </div>
 </div>
 <div class="scrim" id="joinScrim" hidden>
@@ -807,10 +808,13 @@ function drawCal(){const first=new Date(Y,M-1,1),n=dim(Y,M-1),off=first.getDay()
     h+=`<button type="button" data-day="${k}" class="${v?'hv':''}${v>mx*.6?' hi':''}${k===td?' td':''}" aria-pressed="${fday===k}" aria-label="${M}月${d}日 支出 ${money(v)}"><span>${d}</span><small>${v?(v>=10000?(v/1000).toFixed(0)+'k':Math.round(v).toLocaleString()):''}</small></button>`}
   $('cal').innerHTML=`<div class="cg">${h}</div>`}
 $('cal').addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(!b)return;fday=fday===b.dataset.day?null:b.dataset.day;render()});
-$('calB').onclick=()=>{calOn=!calOn;fday=null;LS.set('calOn',calOn);render()};
+function clrAdv(){['aMin','aMax','aFrom','aTo','aAcc'].forEach(i=>$(i).value='');adv={}}
+$('calB').onclick=()=>{const busy=q.trim()||Object.values(adv).some(v=>v!==''&&v!=null)||frev||fcat||ftag;
+  if(busy){calOn=true;q='';$('q').value='';clrAdv();frev=false;fcat=null;ftag=null;$('adv').hidden=true;$('advB').setAttribute('aria-expanded',false);toast('已清除篩選，顯示月曆')}else calOn=!calOn;
+  fday=null;LS.set('calOn',calOn);render()};
 $('advB').onclick=()=>{const h=!$('adv').hidden;$('adv').hidden=h;$('advB').setAttribute('aria-expanded',!h);if(!h){$('aAcc').innerHTML='<option value="">全部帳戶</option>'+ALLACC.map(a=>`<option${adv.acc===a?' selected':''}>${esc(a)}</option>`).join('')}};
 $('adv').addEventListener('input',()=>{const nv=id=>{const v=$(id).value.trim();return v===''?'':numv(v)};adv={min:nv('aMin'),max:nv('aMax'),from:$('aFrom').value,to:$('aTo').value,acc:$('aAcc').value};render()});
-$('aClr').onclick=()=>{['aMin','aMax','aFrom','aTo','aAcc'].forEach(i=>$(i).value='');adv={};render()};
+$('aClr').onclick=()=>{clrAdv();render()};
 const kfmt=v=>{v=Math.round(v);const a=Math.abs(v);return (v<0?'-':'')+(a>=1e6?(a/1e6).toFixed(a>=1e7?0:1)+'M':a>=1e4?(a/1e3).toFixed(0)+'k':a.toLocaleString())};
 // ---------- 旅伴分帳 ----------
 let spTag=null,spCustom=false,spAmong=null,spDel=null;
@@ -920,6 +924,17 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
   for(const[t,d]of known)if(t&&!l.some(o=>o.tag===t))l.push({tag:t,out:0,n:0,first:d||todayStr(),last:d||todayStr(),cur:{},empty:1});
   l.sort((a,b)=>(trip&&b.tag===trip.tag)-(trip&&a.tag===trip.tag)||b.last.localeCompare(a.last));
   $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${spLine(o.tag)}${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
+function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
+  const add=t=>{if(t&&!seen.has(t)){seen.add(t);l.push(t)}};if(trip)add(trip.tag);
+  const act=t=>{let d='';for(const x of splits)if(x.tag===t&&x.date>d)d=x.date;const o=st.find(o=>o.tag===t);return o&&o.last>d?o.last:d};
+  [...new Set([...splits.map(x=>x.tag),...Object.keys(members).filter(t=>(members[t]||[]).length)])].filter(Boolean).sort((a,b)=>act(b).localeCompare(act(a))).forEach(add);
+  const top=l.slice(0,2);
+  if(!top.length)return `<div class="sec htr"><h2>旅行・分帳</h2><p class="sub" style="margin:0 0 8px">出去玩時開一趟旅行：新紀錄自動算進這趟，也能邀朋友一起記、自動算誰該給誰。</p><form class="tripf" id="hTripF"><input class="fld" id="hTripIn" placeholder="例如 東京" aria-label="旅行名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>`;
+  return `<div class="sec htr"><h2>旅行・分帳 <a href="#stats" id="hTripAll">全部</a></h2><div class="tagl">${top.map(t=>{const o=st.find(o=>o.tag===t),live=trip&&trip.tag===t;
+    return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(t)}"><span>#${esc(t)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o?o.out:0)}</b><small>${o?o.n+' 筆紀錄':'還沒有紀錄'}${live?' · 新紀錄會自動加上 #'+esc(t):''}</small></button>${live?'<button type="button" class="more" id="tripEnd" style="width:auto;padding:0 14px;font-size:14px">結束</button>':''}</div>${spLine(t)||`<button type="button" class="tsp" data-tsplit="${esc(t)}"><span>旅伴分帳</span><span>加旅伴，一起分錢</span><i>›</i></button>`}</div>`}).join('')}</div></div>`}
+$('tripNote').addEventListener('click',e=>{const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
+  if(e.target.closest('#hTripAll')){e.preventDefault();location.hash='stats';setTimeout(()=>{const w=$('tagWrap');if(w&&!w.hidden)w.scrollIntoView({behavior:'smooth',block:'start'})},60)}});
+$('tripInvite').addEventListener('submit',e=>{if(e.target.id!=='hTripF')return;e.preventDefault();const g=$('hTripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);toast('開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
 function spLine(tag){if(!splits.some(x=>x.tag===tag))return '';const c=splitCalc(tag),n=c.net[ME]||0,k=c.pay.filter(x=>x.from===ME||x.to===ME);
   return `<button type="button" class="tsp" data-tsplit="${esc(tag)}"><span>旅伴分帳</span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'大家要還你 '+money(n):n<-0.5?'你要還 '+k.map(x=>esc(x.to)).join('、')+' '+money(-n):'已結清'}</span><i>›</i></button>`}
 function moveSplits(from,to){if(tripBy(from))return;const ops=[];for(const x of splits)if(x.tag===from)ops.push(to?{op:'split',s:{...x,tag:to}}:{op:'splitDelete',id:x.id});
@@ -971,7 +986,7 @@ function render(){
   {const pn=F('review')?tx.filter(t=>t.review).length:0;$('navBadge').textContent=pn||'';$('navBadge').hidden=!pn;
    if(view==='home')$('revNote').innerHTML=pn?`<button type="button" class="revb" id="revGo"><span class="an"><span class="ci">${svgI('card')}</span><span>有 <b>${pn}</b> 筆自動記帳等你確認</span></span><span style="color:var(--acc)">確認</span></button>`:''}
   if(view==='home'){
-    {const o=F('tags')&&trip?tagStats().find(o=>o.tag===trip.tag):null;$('tripNote').innerHTML=F('tags')&&trip?`<div class="trip"><span>旅行中 <b>#${esc(trip.tag)}</b>${o?` · 已花 <b class="num">${money(o.out)}</b>`:' · 新紀錄會自動加上標籤'}</span><button type="button" class="btn" id="tripEnd">結束</button></div>`:''}
+    {const h=homeTrips(),inv=h.includes('hTripF');$('tripNote').innerHTML=inv?'':h;$('tripInvite').innerHTML=inv?h:''}
     {const bal=balances();const due=ALLACC.map(n=>[n,billInfo(n,bal[n]||0)]).filter(([,b])=>b&&b.billed>0&&b.due&&b.days<=7);
      $('billNote').innerHTML=due.map(([n,b])=>`<button type="button" data-pay="${esc(n)}"><span class="an">${ai(n)}<span>${esc(n)} ${b.days<0?'<b>已逾期</b>':mdStr(b.due)+' 前'}要繳 <b>${esc(fxAmt(b.billed,curOf(n)))}</b></span></span><span style="color:var(--acc)">繳款</span></button>`).join('')}
     $('hOut').textContent=money(s.out);$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
@@ -992,7 +1007,7 @@ function render(){
     if(ftag){const o=tagStats().find(o=>o.tag===ftag);if(o){const d=dayN(o.first,o.last),top=Object.entries(o.byCat).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=Math.max(1,...top.map(e=>e[1]));
       $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><div class="k"><span>總共<b>${money(o.out)}</b></span><span>${d} 天<b>${money(o.out/d)}/天</b></span><span>筆數<b>${o.n}</b></span></div><div class="hb">${top.map(([k,v])=>`<div><span>${esc(k)}</span><s><i style="width:${v/mx*100}%;background:${col(k)}"></i></s><b class="num">${money(v)}</b></div>`).join('')}</div></div>`}
       else $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><p class="hint" style="margin:0">還沒有記帳紀錄。記帳時在備註打 #${esc(ftag)}，${trip&&trip.tag===ftag?'或在旅行進行中直接記帳，':''}就會算進這裡。</p></div>`}
-    else $('fCatChip').innerHTML=frev?`<div class="fcat"><span><b>${l.length}</b> 筆待確認 · 點一筆補分類，按「確認」</span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:fcat?`<div class="fcat"><span class="an"><span class="ci" style="background:${col(fcat.cat)}">${svgI(catIcon(fcat.cat))}</span>${esc(fcat.cat)} · ${fcat.m?fcat.y+'年'+fcat.m+'月':fcat.y+'年'} · 共 <b>${money(sums(l).out)}</b></span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:'';
+    else $('fCatChip').innerHTML=advOn&&!frev&&!fcat?`<div class="fcat"><span>篩選：${esc([adv.acc,adv.min!==''&&adv.min!=null?money(adv.min)+' 以上':'',adv.max!==''&&adv.max!=null?money(adv.max)+' 以下':'',adv.from||adv.to?(adv.from||'…')+' ~ '+(adv.to||'…'):''].filter(Boolean).join('・'))} · 共 <b>${l.length}</b> 筆</span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:frev?`<div class="fcat"><span><b>${l.length}</b> 筆待確認 · 點一筆補分類，按「確認」</span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:fcat?`<div class="fcat"><span class="an"><span class="ci" style="background:${col(fcat.cat)}">${svgI(catIcon(fcat.cat))}</span>${esc(fcat.cat)} · ${fcat.m?fcat.y+'年'+fcat.m+'月':fcat.y+'年'} · 共 <b>${money(sums(l).out)}</b></span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:'';
     if(filt!=='all')l=l.filter(t=>t.kind===filt);
     $('lBody').innerHTML=grouped(l,pend);
   }
@@ -1026,7 +1041,7 @@ document.addEventListener('click',e=>{if(e.target.closest('#tripEnd')){toast('#'
   if(e.target.closest('#revGo')){frev=true;fcat=null;q='';$('q').value='';location.hash='list';render()}});
 document.addEventListener('click',e=>{const d=e.target.closest('[data-dc]');if(!d)return;const k=d.dataset.dc;if(k==='手續費')return;
   fcat={cat:k,y:Y,m:(view==='stats'&&statY)?0:M};q='';$('q').value='';filt='all';$('fChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.f==='all'));location.hash='list';render()});
-$('fCatChip').addEventListener('click',e=>{const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}if(e.target.closest('[data-clr]')){fcat=null;frev=false;ftag=null;render()}});
+$('fCatChip').addEventListener('click',e=>{const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}if(e.target.closest('[data-clr]')){fcat=null;frev=false;ftag=null;clrAdv();render()}});
 function balances(cut){const b={};for(const a of accounts)b[a.name]=Number(a.opening)||0;
   const add=(n,v)=>{if(!n)return;b[n]=(b[n]||0)+v};
   for(const t of tx){if(cut&&String(t.date)>cut)continue;const a=Number(t.amt)||0;
