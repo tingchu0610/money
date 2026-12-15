@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v24">
+<meta name="build" content="ledger-v25">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>我的記帳</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -417,7 +417,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="gOk" class="connok" hidden><span>✓ <span id="gEmail"></span></span><span><a class="lnk" id="gSheet" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600;margin-right:10px">打開記帳表</a><button type="button" class="lnk" id="gOut">登出</button></span></div>
     <p class="hint" id="gMore" hidden style="text-align:right"><button type="button" class="lnk" id="gQr" style="font-size:13px;color:var(--mute)">重新產生自動記帳網址</button> · <button type="button" class="lnk" id="gForget" style="font-size:13px;color:var(--mute)">刪除我的登入資料</button> · <a href="privacy.html" style="color:var(--mute);font-size:13px">隱私權政策</a></p>
     <p id="setIntro">連接你自己的 Google Sheet 記帳表。照 <a href="setup.html" target="_blank" rel="noopener" style="color:var(--acc)">設定步驟</a> 做一次，就會拿到下面要填的網址和密鑰。</p>
-    <div id="connOk" class="connok" hidden><span>✓ 已連接你的 Google Sheet</span><button type="button" class="lnk" id="connEdit">變更連線</button></div>
+    <div id="connOk" class="connok" hidden><span>✓ 已連接你的 Google Sheet</span><span><button type="button" class="lnk" id="toGoogle" style="margin-right:10px">改用 Google 登入</button><button type="button" class="lnk" id="connEdit">變更連線</button></span></div>
     <div id="linkBox" hidden><button type="button" class="btn" id="copyLink" style="width:100%;margin-top:8px">複製連線連結</button><p class="hint">在電腦或另一台手機打開這個連結就會自動連上，不用再輸入密鑰。連結裡有你的密鑰，只傳給自己。</p></div>
     <div id="connFields">
     <label class="lbl" for="cUrl">Apps Script 網頁應用程式網址</label>
@@ -1115,17 +1115,18 @@ $('del').onclick=()=>{const id=editId;closeSheet();delTx(id)};
 
 // settings
 function connUI(){const g=cfg&&cfg.g,adv=!!cfg&&!g;
-  $('gBox').hidden=!gReady||(!!cfg&&!needLogin)||advMode;$('gLead').innerHTML=needLogin?'Google 登入已過期，重新登入一次就好，資料都還在。':'用 Google 帳戶登入就能開始。記帳資料會存在<b>你自己的 Google 雲端硬碟</b>，只有你看得到。';
+  $('gBox').hidden=!gReady||(!!cfg&&!needLogin&&!toG)||advMode;$('toGoogle').hidden=!gReady;$('gLead').innerHTML=needLogin?'Google 登入已過期，重新登入一次就好，資料都還在。':'用 Google 帳戶登入就能開始。記帳資料會存在<b>你自己的 Google 雲端硬碟</b>，只有你看得到。';
   $('gPick').hidden=!(g&&!cfg.sheet&&!needLogin);$('gHi').textContent=g?cfg.email:'';
   $('gOk').hidden=!(g&&cfg.sheet&&!needLogin);$('gMore').hidden=$('gOk').hidden;$('gEmail').textContent=g?'已用 '+cfg.email+' 登入':'';$('gSheet').href=g&&cfg.sheetUrl||'#';
   $('setIntro').hidden=!((advMode||!gReady)&&!cfg);$('connOk').hidden=!adv;$('linkBox').hidden=!adv;$('connFields').hidden=!!cfg||(gReady&&!advMode)}
-let advMode=false;
+let advMode=false,toG=false;
 function openSettings(){drawThemes();drawFeats();drawRules();connUI();$('cUrl').value=cfg?cfg.url:'';$('cKey').value=cfg?cfg.key:'';status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
 function closeSettings(){$('setScrim').hidden=true;document.body.style.overflow=''}
 $('copyLink').onclick=async()=>{if(!cfg||cfg.g)return;const l=connLink(cfg);try{await navigator.clipboard.writeText(l);toast('已複製連線連結，只傳給自己的裝置')}catch(e){prompt('長按複製這個連結',l)}};
 $('cUrl').addEventListener('input',()=>{const m=$('cUrl').value.match(/#c=([A-Za-z0-9_-]+)/);if(!m)return;try{const o=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(o.u&&o.k){$('cUrl').value=o.u;$('cKey').value=o.k;toast('已從連線連結填好，按「連線並儲存」')}}catch(e){}});
 $('gear').onclick=openSettings;$('connEdit').onclick=()=>{$('connFields').hidden=false;$('connOk').hidden=true};
 $('advOpen').onclick=()=>{advMode=true;connUI()};
+$('toGoogle').onclick=()=>{toG=true;connUI();toast('登入後選「我已經有記帳表」，挑你現在這一份，資料就會接過去')};
 // ---- Google 登入 ----
 const SCOPE='openid email https://www.googleapis.com/auth/drive.file';
 const redirectUri=()=>new URL('auth.html',location.href.split('#')[0].split('?')[0]).href;
@@ -1138,7 +1139,7 @@ function gPoll(n){clearTimeout(pollT);const end=Date.now()+6*60e3;
     if(Date.now()<end)pollT=setTimeout(tick,2000);else $('gWait').hidden=true};tick()}
 document.addEventListener('visibilitychange',()=>{const n=LS.get('gNonce',null);if(document.visibilityState==='visible'&&n&&gReady)gPoll(n)});
 addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.ledgerAuth)gDone(e.data.ledgerAuth)});
-async function gDone(j){LS.set('gNonce',null);clearTimeout(pollT);$('gWait').hidden=true;
+async function gDone(j){LS.set('gNonce',null);toG=false;clearTimeout(pollT);$('gWait').hidden=true;
   const keep=cfg&&cfg.g?cfg:{};cfg={g:1,token:j.token,email:j.email,sheet:keep.sheet||'',sheetUrl:keep.sheetUrl||'',quick:keep.quick||''};needLogin=false;LS.set('cfg',cfg);
   try{const me=await api({action:'me'});Object.assign(cfg,{email:me.email,sheet:me.sheet,sheetUrl:me.sheetUrl,quick:me.quick});LS.set('cfg',cfg)}catch(e){}
   connUI();status();if(cfg.sheet){closeSettings();toast('已用 '+cfg.email+' 登入');sync()}else openSettings()}
