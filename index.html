@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v56">
+<meta name="build" content="ledger-v57">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -787,9 +787,9 @@ function pie(byCat){
   const C=2*Math.PI*70;let off=0;
   const pal=(THEMES[curTheme]||THEMES.muji).pal,used=new Set(),cc={};
   e.forEach(([k])=>{let c=col(k);if(used.has(c))c=pal.find(x=>!used.has(x))||c;used.add(c);cc[k]=c});
-  const arcs=e.map(([k,v])=>{const len=v/tot*C;const s=`<circle data-dc="${esc(k)}" cx="100" cy="100" r="70" fill="none" stroke="${cc[k]}" stroke-width="34" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=len;return s}).join('');
+  const arcs=e.map(([k,v])=>{const len=v/tot*C;const s=`<circle cx="100" cy="100" r="70" fill="none" stroke="${cc[k]}" stroke-width="34" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=len;return s}).join('');
   const leg=e.map(([k,v])=>`<li data-dc="${esc(k)}"><i style="background:${cc[k]}"></i><span>${esc(k)}</span><b class="num">${money(v)}</b><span class="p num">${(v/tot*100).toFixed(1)}%</span></li>`).join('');
-  return `<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="支出分類圓餅圖">${arcs}<text x="100" y="94" text-anchor="middle" font-size="13" fill="currentColor" opacity=".6">總支出</text><text x="100" y="118" text-anchor="middle" font-size="22" fill="currentColor" style="font-family:var(--nf);font-weight:var(--nw)">${money(tot)}</text></svg><ul class="leg">${leg}</ul></div>`;
+  return `<div class="pie"><svg viewBox="0 0 200 200" style="pointer-events:none" role="img" aria-label="支出分類圓餅圖">${arcs}<text x="100" y="94" text-anchor="middle" font-size="13" fill="currentColor" opacity=".6">總支出</text><text x="100" y="118" text-anchor="middle" font-size="22" fill="currentColor" style="font-family:var(--nf);font-weight:var(--nw)">${money(tot)}</text></svg><ul class="leg">${leg}</ul></div>`;
 }
 function row(t,pend){
   const isX=t.kind==='xfer',isIn=t.kind==='in';
