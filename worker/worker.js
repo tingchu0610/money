@@ -14,6 +14,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
+const VERSION = '2026-12-15.5';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 3;
@@ -96,12 +97,14 @@ async function tokenCall(env, params) {
   return j;
 }
 
+// Google 的存取憑證只放在記憶體（每個 Worker 執行個體各自一份），過期或換了執行個體就用 refresh token 再換，不寫 KV
+const TOKENS = new Map();
 async function accessToken(env, u) {
-  const c = await getJ(env, 'a:' + u.sub);
+  const c = TOKENS.get(u.sub);
   if (c && c.exp > Date.now() + 60000) return c.t;
   if (!u.rt) throw new AppError('reauth', 401);
   const j = await tokenCall(env, { grant_type: 'refresh_token', refresh_token: await open(env, u.rt) });
-  await putJ(env, 'a:' + u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }, Math.max(60, (j.expires_in || 3600) - 120));
+  TOKENS.set(u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 });
   return j.access_token;
 }
 
@@ -118,7 +121,7 @@ async function exchange(env, body) {
   if (j.refresh_token) u.rt = await seal(env, j.refresh_token);
   if (!u.rt) throw new AppError('reauth', 401);
   await putJ(env, 'u:' + u.sub, u);
-  await putJ(env, 'a:' + u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }, Math.max(60, (j.expires_in || 3600) - 120));
+  TOKENS.set(u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 });
   const token = randTok();
   await env.LEDGER.put('s:' + await sha(token), u.sub, { expirationTtl: SESSION_TTL });
   const res = { ok: true, token, email: u.email, sheet: !!u.sheet };
@@ -390,8 +393,7 @@ function quickAdd(m, p, u) {
     fx = '（' + money.cur + ' ' + money.amt + '）';
     amt = Math.round(money.amt * rates[money.cur] / (cur === 'TWD' ? 1 : (rates[cur] || 1)) * 100) / 100;
   }
-  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)) + fx, ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
-  if (u && key) { u.pend = u.pend || {}; u.pend[tx.id] = key; const ks = Object.keys(u.pend); for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete u.pend[k]; u.dirtyUser = true; }
+  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5) + (key ? '_' + b64u(new TextEncoder().encode(key).slice(0, 60)) : ''), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)) + fx, ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
   applyOp(m, { op: 'upsert', tx });
   return { ok: true, added: { amount: amt, account: acc || '（未辨識）', category: cat, note: tx.note },
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
@@ -622,7 +624,7 @@ async function api(env, body, origin) {
   if (a === 'forget') {
     await env.LEDGER.delete('s:' + await sha(body.session));
     if (u.qt) await env.LEDGER.delete('q:' + u.qt);
-    await env.LEDGER.delete('a:' + u.sub); await env.LEDGER.delete('u:' + u.sub);
+    TOKENS.delete(u.sub); await env.LEDGER.delete('a:' + u.sub); await env.LEDGER.delete('u:' + u.sub);
     if (u.rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: await open(env, u.rt) }) }); } catch (e) {} }
     return { ok: true };
   }
@@ -648,11 +650,18 @@ async function api(env, body, origin) {
   }
   if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
     const ops = Array.isArray(body.ops) ? body.ops : [], mine = ops.filter(op => op && !op.trip);
+    // 自動記的紀錄 id 尾巴帶著是哪張卡；你在 App 裡幫它選了帳戶，就記住「這張卡 → 這個帳戶」（有變才寫，很少寫）
     let learnt = false;
-    for (const op of mine) if (op.op === 'upsert' && op.tx && u.pend && u.pend[op.tx.id] && str(op.tx.acc).trim()) {
-      u.cardMap = u.cardMap || {}; u.cardMap[u.pend[op.tx.id]] = str(op.tx.acc).trim(); if (op.tx.review === false || !op.tx.review) delete u.pend[op.tx.id]; learnt = true;
+    for (const op of mine) {
+      const id = op && op.op === 'upsert' && op.tx ? str(op.tx.id) : '', acc = op && op.tx ? str(op.tx.acc).trim() : '';
+      const m = id.match(/^q[0-9a-z]+_([A-Za-z0-9_-]+)$/);
+      if (!m || !acc) continue;
+      let key = ''; try { key = new TextDecoder().decode(b64dec(m[1])); } catch (e) {}
+      if (!/^(card:|last4:)/.test(key)) continue;
+      u.cardMap = u.cardMap || {};
+      if (u.cardMap[key] !== acc) { u.cardMap[key] = acc; learnt = true; }
     }
-    if (learnt) await putJ(env, 'u:' + u.sub, u);
+    if (learnt) { const ks = Object.keys(u.cardMap); for (const k of ks.slice(0, Math.max(0, ks.length - 200))) delete u.cardMap[k]; delete u.pend; await putJ(env, 'u:' + u.sub, u); }
     let m;
     for (let k = 0; k < 3; k++) {   // 另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
       m = await load(token, u.sheet);
@@ -691,7 +700,6 @@ async function quick(env, qt, body) {
     if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
   }
   await save(token, m);
-  if (u.dirtyUser) { delete u.dirtyUser; await putJ(env, 'u:' + u.sub, u); }
   return res;
 }
 
@@ -703,7 +711,7 @@ export default {
     const reply = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
-      if (url.pathname === '/' && req.method === 'GET') return new Response('Maneki Neko 登入伺服器運作中', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      if (url.pathname === '/' && req.method === 'GET') return new Response('Maneki Neko 登入伺服器運作中 · 版本 ' + VERSION, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       if (url.pathname === '/auth/poll') {
         const n = url.searchParams.get('n') || '';
         const v = /^[A-Za-z0-9_-]{16,64}$/.test(n) ? await getJ(env, 'n:' + n) : null;
