@@ -38,7 +38,7 @@ h2{font-size:19px;margin:26px 0 10px}code{font:13px ui-monospace,Menlo,monospace
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
 <header><img src="icons/icon-192.png" alt=""><div><h1>開啟 Google 登入</h1><div class="note">給發布者：只要做一次，之後所有使用者都能用 Google 帳戶登入</div></div></header>
-<p class="lead">做完這兩段，使用者打開 App 按「使用 Google 帳戶登入」就能開始，不用碰 Apps Script 或密鑰。<br>你會拿到 4 個<b>公開的</b>值（網址、用戶端 ID、API 金鑰、專案編號），填進網站的 <code>config.js</code>。<b>用戶端密鑰</b>和<b>加密金鑰</b>是秘密，只貼在 Cloudflare 裡，不要傳給任何人。</p>
+<p class="lead">做完這兩段，使用者打開 App 按「使用 Google 帳戶登入」就能開始，不用設定任何金鑰。<br>你會拿到 4 個<b>公開的</b>值（網址、用戶端 ID、API 金鑰、專案編號），填進網站的 <code>config.js</code>。<b>用戶端密鑰</b>和<b>加密金鑰</b>是秘密，只貼在 Cloudflare 裡，不要傳給任何人。</p>
 
 <h2>一、Google Cloud</h2>
 <ol>
@@ -72,7 +72,7 @@ h2{font-size:19px;margin:26px 0 10px}code{font:13px ui-monospace,Menlo,monospace
 <ol>
 <li><b>修改 config.js</b><p>把 Worker 網址、用戶端 ID、API 金鑰、專案編號，以及隱私權政策上要顯示的聯絡信箱，填進網站根目錄的 <code>config.js</code>，推上 GitHub。App 的設定頁就會出現「使用 Google 帳戶登入」。</p></li>
 </ol>
-<p class="note">舊的 Apps Script 連線方式還在，設定頁的「進階」可以用。</p>
+
 </main>
 <script>
 const k=document.getElementById('k');

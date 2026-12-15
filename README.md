@@ -17,7 +17,6 @@ iPhone / 瀏覽器（PWA）
   使用者自己的 Google 試算表「Maneki Neko」
 ```
 
-另一條舊路徑：使用者自己部署 Google Apps Script（`apps-script/Code.gs`）當 API，App 帶網址＋密鑰呼叫。兩條路徑的 API 動作和試算表格式完全相同，可以互換。
 
 ### 設計重點
 - **資料不經手開發者**：只要求 `drive.file`（非敏感範圍），App 只碰得到自己建立、或使用者用 Google Picker 選給它的檔案。Worker 的 KV 只存 Google 帳戶 ID、email、AES-GCM 加密的 refresh token、試算表 ID、備份設定；不存帳目內容。
@@ -36,9 +35,8 @@ iPhone / 瀏覽器（PWA）
 | `config.js` | 公開設定：Worker 網址、OAuth client ID、Picker API key、專案編號 |
 | `auth.html` | OAuth 回來的頁面，把授權碼交給 Worker |
 | `worker/worker.js` | 登入伺服器（Cloudflare Worker，ES module，無相依套件） |
-| `apps-script/Code.gs` | 自架用的 Google Apps Script 版 API |
 | `publish.html` | 發布者設定 Google Cloud＋Cloudflare 的步驟 |
-| `setup.html`、`shortcuts.html` | 使用者教學：Apps Script 連線、iPhone 捷徑自動記帳 |
+| `shortcuts.html` | 使用者教學：iPhone 捷徑自動記帳 |
 | `privacy.html`、`terms.html`、`about.html` | Google OAuth 發布需要的頁面 |
 
 ## Worker API
@@ -55,7 +53,7 @@ iPhone / 瀏覽器（PWA）
 
 ## 本機開發
 
-沒有 build。在這個資料夾跑任何靜態伺服器，例如 `python3 -m http.server 8765`，打開 http://localhost:8765 。`config.js` 留空時 App 只顯示 Apps Script 連線方式。
+沒有 build。在這個資料夾跑任何靜態伺服器，例如 `python3 -m http.server 8765`，打開 http://localhost:8765 。`config.js` 要填好登入伺服器和 Google 的公開設定；本機測試可以把 `api` 指向本機跑的 Worker。
 
 ## 授權
 

@@ -201,7 +201,7 @@ async function save(token, m) {
   if (data.length) await g(token, SHEETS + m.id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
 }
 
-/* ---------- 讀成 App 需要的格式（和 Apps Script 版本一樣） ---------- */
+/* ---------- 讀成 App 需要的格式 ---------- */
 function listTx(m) {
   return m[TX].filter(r => str(r[1]) || str(r[3])).map((r, i) => {
     if (!str(r[0]).trim()) { r[0] = 's' + Date.now().toString(36) + i; m.dirty.add(TX); }
@@ -242,7 +242,7 @@ function snapshot(m, u) {
     backup: { on: !!(u.backup && u.backup.on), last: (u.backup && u.backup.last) || '' } };
 }
 
-/* ---------- 寫入：和 Apps Script 版本一樣的動作 ---------- */
+/* ---------- 寫入 ---------- */
 function upsertRow(m, t, key, row, match) {
   const i = m[t].findIndex(match || (r => str(r[0]).trim() === key));
   if (i >= 0) m[t][i] = row; else m[t].push(row);
@@ -346,10 +346,20 @@ function quickAdd(m, p) {
   let cat = '其他';
   for (let i = all.length - 1; i >= 0; i--) if (merchant && all[i].kind === 'out' && all[i].note === merchant && all[i].cat) { cat = all[i].cat; break; }
   const d = today(), now = Date.now();
-  if (all.some(t => t.kind === 'out' && t.date === d && Math.abs(t.amt - amt) < 0.005 && (!acc || t.acc === acc) && now - t.ts < 15 * 60000))
-    return { ok: true, skipped: 'duplicate', message: '這筆剛剛記過了，沒有重複記' };
+  // 同一筆消費常會來兩次（Apple Pay 自動化＋銀行 LINE 通知），兩邊帶的資料也不一樣：
+  // 30 分鐘內同金額、帳戶不衝突 → 當成同一筆，只把缺的帳戶或店家補上；6 小時內 → 照記但標「可能重複」讓人確認
+  const same = t => t.kind === 'out' && Math.abs(t.amt - amt) < 0.005 && (!acc || !t.acc || t.acc === acc) && t.ts > 0;
+  const near = all.filter(t => same(t) && now - t.ts >= 0 && now - t.ts < 30 * 60000).pop();
+  if (near) {
+    const fix = {};
+    if (acc && !near.acc) fix.acc = acc;
+    if (merchant && (!near.note || near.note === text.slice(0, 30) || /消費|刷卡|NT\$|末四碼|新台幣/.test(near.note))) fix.note = merchant;
+    if (Object.keys(fix).length) applyOp(m, { op: 'upsert', tx: { ...near, ...fix } });
+    return { ok: true, skipped: 'duplicate', message: '這筆剛剛記過了，沒有重複記' + (fix.acc ? '（補上了' + fix.acc + '）' : fix.note ? '（補上了店家）' : '') };
+  }
+  const maybe = all.some(t => same(t) && now - t.ts < 6 * 3600000);
   const cur = (accounts.find(a => a.name === acc) || {}).currency || 'TWD', rates = listRates(m);
-  const tx = { id: 'q' + now.toString(36), kind: 'out', date: d, amt, cat, acc, note: merchant || text.slice(0, 30), ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
+  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)), ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
   applyOp(m, { op: 'upsert', tx });
   return { ok: true, added: { amount: amt, account: acc || '（未辨識）', category: cat, note: tx.note },
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
@@ -637,8 +647,12 @@ async function quick(env, qt, body) {
   if (!u || !u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   const token = await accessToken(env, u);
   await ensureTabs(token, u.sheet, u, env);
-  const m = await load(token, u.sheet);
-  const res = quickAdd(m, body);
+  let m, res;
+  for (let k = 0; k < 3; k++) {   // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
+    m = await load(token, u.sheet);
+    res = quickAdd(m, body);
+    if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
+  }
   await save(token, m);
   return res;
 }

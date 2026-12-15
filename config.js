@@ -3,7 +3,7 @@
 // clientId：Google OAuth 用戶端 ID
 // pickerKey：Google Picker 用的 API 金鑰（限制只能從你的網站使用）
 // appId：Google Cloud 專案編號（數字）
-// 全部留空的話，App 只會顯示舊的 Apps Script 連線方式。
+// 這些值都要填，App 才能用 Google 登入。
 window.LEDGER_CONFIG = {
   api: 'https://money-api.db-370.workers.dev',
   clientId: '272187275464-6u8ud2vklpe374kpm3bhvs9921eb4t1t.apps.googleusercontent.com',
