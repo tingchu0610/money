@@ -1,6 +1,6 @@
 // 我的記帳 service worker：讓 App 離線也能打開
-const VERSION = 'ledger-v23';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/favicon-64.png', './icons/icon-192.png', './icons/apple-touch-icon.png'];
+const VERSION = 'ledger-v24';
+const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './icons/favicon-64.png', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -19,6 +19,11 @@ self.addEventListener('fetch', e => {
   if (!sameOrigin && !fonts) return;
   if (url.searchParams.has('b')) return; // 版本檢查：直接走網路，不放快取
 
+  // 設定檔：先拿網路上的新版
+  if (sameOrigin && url.pathname.endsWith('/config.js')) {
+    e.respondWith(fetch(req.url, { cache: 'no-cache' }).then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./config.js', copy)); return res; }).catch(() => caches.match('./config.js')));
+    return;
+  }
   // 頁面：先拿網路上的新版，沒網路才用快取
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {

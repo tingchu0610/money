@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v23">
+<meta name="build" content="ledger-v24">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>我的記帳</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -34,6 +34,7 @@ button{cursor:pointer}
 main{max-width:620px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 110px)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script src="config.js"></script>
 <script>
 window.THEMES={
 muji:{n:'無印',pal:['#a0574a','#6f8296','#b58a7c','#c4a25e','#7d9a8c','#8d7ba3','#a68a64','#829a6a','#aaa49a'],v:{bg:'#f3f0e8',card:'#fbfaf6',ink:'#3d3a35',mute:'#8a857c',line:'#e3ddd0',hero:'#e7e0d2',heroInk:'#3d3a35',heroMute:'#8a857c',tile:'rgba(255,255,255,.55)',sel:'#e7e0d2',acc:'#8c2f2a',accInk:'#fff',deco:'#b5a58a',grow:'#5f7a52',warn:'#b8862f',note:'#ece4d2',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'"Noto Sans TC",system-ui,sans-serif',hw:'500',nw:'500'}},
@@ -376,6 +377,10 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .set p{font-size:14px;color:var(--mute);margin:6px 2px}
 .set .row2{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .set .row2 .btn{flex:1 1 140px}
+.glead{font-size:15px;margin:2px 0 12px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:52px;border-radius:26px;border:1px solid #dadce0;background:#fff;color:#1f1f1f;font:600 16px/1 "Noto Sans TC",system-ui,sans-serif}
+.gbtn svg{width:20px;height:20px}.gbtn:disabled{opacity:.6}
+.connok small{font-weight:500;color:var(--mute)}
 .connok{display:flex;justify-content:space-between;align-items:center;background:var(--sel);border-radius:12px;padding:6px 8px 6px 14px;font-size:15px;color:var(--grow);font-weight:700}
 .set .acr{border-bottom:1px solid var(--line)}.set .acr small{font-size:12px}.set .acr .ci svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.set .acr .ci{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none}
 .feats{display:grid}.feat{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line)}
@@ -396,7 +401,22 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
   <form class="sheet set" id="setForm" role="dialog" aria-modal="true" aria-labelledby="setT" novalidate>
     <div class="grab"></div>
     <div class="hd"><button type="button" id="setClose">關閉</button><b id="setT">設定</b><span class="hsp"></span></div>
-    <p id="setIntro">連接你自己的 Google Sheet 記帳表。第一次使用？照 <a href="setup.html" target="_blank" rel="noopener" style="color:var(--acc)">設定步驟</a> 做一次，大約 5 分鐘，就會拿到下面要填的網址和密鑰。</p>
+    <div id="gBox" hidden>
+      <p class="glead" id="gLead">用 Google 帳戶登入就能開始。記帳資料會存在<b>你自己的 Google 雲端硬碟</b>，只有你看得到。</p>
+      <button type="button" class="gbtn" id="gLogin"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.8-5.8l-7.4-5.7c-2.1 1.4-4.8 2.2-8.4 2.2-6.2 0-11.5-4.1-13.4-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg><span>使用 Google 帳戶登入</span></button>
+      <p class="hint" id="gWait" hidden>請在 Google 的頁面完成登入，完成後回到這裡，會自動接上。</p>
+      <p class="hint">App 只能存取它自己建立的記帳表，看不到你雲端硬碟裡的其他檔案。<a href="privacy.html" style="color:var(--acc)">隱私權政策</a></p>
+      <button type="button" class="lnk" id="advOpen" style="font-size:13px;color:var(--mute)">進階：用自己的 Apps Script 連線</button>
+    </div>
+    <div id="gPick" hidden>
+      <p class="glead">嗨 <b id="gHi"></b>，記帳資料要放在哪裡？</p>
+      <button type="button" class="btn pri" id="gCreate" style="width:100%">在我的雲端硬碟建立新的記帳表</button>
+      <button type="button" class="btn" id="gChoose" style="width:100%;margin-top:8px">我已經有記帳表，從雲端硬碟選</button>
+      <p class="hint">選既有的記帳表時，只有你點選的那一份會開放給 App。</p>
+    </div>
+    <div id="gOk" class="connok" hidden><span>✓ <span id="gEmail"></span></span><span><a class="lnk" id="gSheet" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600;margin-right:10px">打開記帳表</a><button type="button" class="lnk" id="gOut">登出</button></span></div>
+    <p class="hint" id="gMore" hidden style="text-align:right"><button type="button" class="lnk" id="gQr" style="font-size:13px;color:var(--mute)">重新產生自動記帳網址</button> · <button type="button" class="lnk" id="gForget" style="font-size:13px;color:var(--mute)">刪除我的登入資料</button> · <a href="privacy.html" style="color:var(--mute);font-size:13px">隱私權政策</a></p>
+    <p id="setIntro">連接你自己的 Google Sheet 記帳表。照 <a href="setup.html" target="_blank" rel="noopener" style="color:var(--acc)">設定步驟</a> 做一次，就會拿到下面要填的網址和密鑰。</p>
     <div id="connOk" class="connok" hidden><span>✓ 已連接你的 Google Sheet</span><button type="button" class="lnk" id="connEdit">變更連線</button></div>
     <div id="linkBox" hidden><button type="button" class="btn" id="copyLink" style="width:100%;margin-top:8px">複製連線連結</button><p class="hint">在電腦或另一台手機打開這個連結就會自動連上，不用再輸入密鑰。連結裡有你的密鑰，只傳給自己。</p></div>
     <div id="connFields">
@@ -611,7 +631,12 @@ function rebuild(){const v=applyOps(server,outbox);tx=v.tx;accounts=v.accounts;c
   ALLACC=ACC.flatMap(g=>g[1]);fillAccSelects();render();status();if(!$('accScrim').hidden)drawAccList();if(!$('catScrim').hidden)drawCatMgr();if(!$('setScrim').hidden)drawRules();if(!$('scrim').hidden)drawCats();if(!$('splitScrim').hidden)drawSplit()}
 const pendingIds=()=>new Set(outbox.filter(o=>o.op==='upsert').map(o=>o.tx.id));
 
+const GC=window.LEDGER_CONFIG||{};const gReady=!!(GC.api&&GC.clientId);
+const GERR={login:'需要重新登入 Google',reauth:'Google 登入已過期，請重新登入',no_sheet:'還沒選記帳表',no_access:'沒有權限開這份記帳表',bad_sheet:'記帳表的編號不對',server:'伺服器出錯了'};
+let needLogin=false;
 async function api(body){
+  if(cfg&&cfg.g){let r;try{r=await fetch(GC.api+'/api',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,session:cfg.token})})}catch(e){throw new Error('無法連線')}
+    const j=await r.json().catch(()=>({}));if(!j.ok){const e=new Error(j.message||GERR[j.error]||j.error||'HTTP '+r.status);e.code=j.error;if(e.code==='login'||e.code==='reauth')needLogin=true;throw e}needLogin=false;return j}
   const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,key:cfg.key}),redirect:'follow'});
   if(!r.ok)throw new Error('HTTP '+r.status);
   const j=await r.json();
@@ -619,14 +644,14 @@ async function api(body){
   return j;
 }
 async function sync(){
-  if(!cfg||syncing)return;
+  if(!cfg||syncing||(cfg.g&&!cfg.sheet))return;
   syncing=true;status();
   try{
     let j;
     if(outbox.length){const sent=outbox.slice();j=await api({action:'batch',ops:sent});outbox=outbox.slice(sent.length);LS.set('outbox',outbox)}
     else j=await api({action:'list'});
     server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||server.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';
-  }catch(e){lastErr=e.message||'無法連線'}
+  }catch(e){lastErr=e.message||'無法連線';if(e.code==='no_sheet'&&cfg.g){cfg.sheet='';LS.set('cfg',cfg)}}
   syncing=false;rebuild();
   if(outbox.length&&!lastErr)setTimeout(sync,300);
   else if(!lastErr){genRules();genLoans()}
@@ -666,8 +691,8 @@ function queue(op){outbox.push(op);LS.set('outbox',outbox);rebuild();sync()}
 function status(){
   const d=$('dot');d.className='dot'+(!cfg||lastErr?' off':outbox.length||syncing?' pend':'');
   const t=server.at?new Date(server.at):null;
-  $('syncInfo').textContent=!cfg?'尚未連接資料表':(syncing?'同步中…':lastErr?'上次同步失敗：'+lastErr:'已同步')+(outbox.length?`，${outbox.length} 筆待上傳`:'')+(t?`（${t.getMonth()+1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())} 更新）`:'');
-  note(!cfg?'還沒連接資料表，按右上角的設定。':lastErr&&outbox.length?'目前離線或無法連線，'+outbox.length+' 筆會在連上後自動上傳。':'');
+  $('syncInfo').textContent=!cfg?'尚未登入':(syncing?'同步中…':lastErr?'上次同步失敗：'+lastErr:'已同步')+(outbox.length?`，${outbox.length} 筆待上傳`:'')+(t?`（${t.getMonth()+1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())} 更新）`:'');
+  note(needLogin?'Google 登入已過期，到設定重新登入一次，資料都還在。':cfg&&cfg.g&&!cfg.sheet?'還沒選記帳表，到設定選一下。':!cfg?'還沒登入，按右上角的設定開始。':lastErr&&outbox.length?'目前離線或無法連線，'+outbox.length+' 筆會在連上後自動上傳。':'');
 }
 
 // ---------- state & calc ----------
@@ -1089,11 +1114,50 @@ function delTx(id){const old=tx.find(x=>x.id===id);if(!old)return;queue({op:'del
 $('del').onclick=()=>{const id=editId;closeSheet();delTx(id)};
 
 // settings
-function openSettings(){drawThemes();drawFeats();drawRules();$('connOk').hidden=!cfg;$('linkBox').hidden=!cfg;$('connFields').hidden=!!cfg;$('cUrl').value=cfg?cfg.url:'';$('cKey').value=cfg?cfg.key:'';$('setIntro').hidden=!!cfg;status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
+function connUI(){const g=cfg&&cfg.g,adv=!!cfg&&!g;
+  $('gBox').hidden=!gReady||(!!cfg&&!needLogin)||advMode;$('gLead').innerHTML=needLogin?'Google 登入已過期，重新登入一次就好，資料都還在。':'用 Google 帳戶登入就能開始。記帳資料會存在<b>你自己的 Google 雲端硬碟</b>，只有你看得到。';
+  $('gPick').hidden=!(g&&!cfg.sheet&&!needLogin);$('gHi').textContent=g?cfg.email:'';
+  $('gOk').hidden=!(g&&cfg.sheet&&!needLogin);$('gMore').hidden=$('gOk').hidden;$('gEmail').textContent=g?'已用 '+cfg.email+' 登入':'';$('gSheet').href=g&&cfg.sheetUrl||'#';
+  $('setIntro').hidden=!((advMode||!gReady)&&!cfg);$('connOk').hidden=!adv;$('linkBox').hidden=!adv;$('connFields').hidden=!!cfg||(gReady&&!advMode)}
+let advMode=false;
+function openSettings(){drawThemes();drawFeats();drawRules();connUI();$('cUrl').value=cfg?cfg.url:'';$('cKey').value=cfg?cfg.key:'';status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
 function closeSettings(){$('setScrim').hidden=true;document.body.style.overflow=''}
-$('copyLink').onclick=async()=>{if(!cfg)return;const l=connLink(cfg);try{await navigator.clipboard.writeText(l);toast('已複製連線連結，只傳給自己的裝置')}catch(e){prompt('長按複製這個連結',l)}};
+$('copyLink').onclick=async()=>{if(!cfg||cfg.g)return;const l=connLink(cfg);try{await navigator.clipboard.writeText(l);toast('已複製連線連結，只傳給自己的裝置')}catch(e){prompt('長按複製這個連結',l)}};
 $('cUrl').addEventListener('input',()=>{const m=$('cUrl').value.match(/#c=([A-Za-z0-9_-]+)/);if(!m)return;try{const o=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(o.u&&o.k){$('cUrl').value=o.u;$('cKey').value=o.k;toast('已從連線連結填好，按「連線並儲存」')}}catch(e){}});
-$('gear').onclick=openSettings;$('connEdit').onclick=()=>{$('connFields').hidden=false;$('connOk').hidden=true};$('setClose').onclick=closeSettings;
+$('gear').onclick=openSettings;$('connEdit').onclick=()=>{$('connFields').hidden=false;$('connOk').hidden=true};
+$('advOpen').onclick=()=>{advMode=true;connUI()};
+// ---- Google 登入 ----
+const SCOPE='openid email https://www.googleapis.com/auth/drive.file';
+const redirectUri=()=>new URL('auth.html',location.href.split('#')[0].split('?')[0]).href;
+let pollT=0;
+$('gLogin').onclick=()=>{const n=b64u(crypto.getRandomValues(new Uint8Array(18)));LS.set('gNonce',n);
+  const u='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:GC.clientId,redirect_uri:redirectUri(),response_type:'code',scope:SCOPE,access_type:'offline',prompt:'consent',state:n});
+  const w=window.open(u,'_blank');if(!w){location.href=u;return}$('gWait').hidden=false;gPoll(n)};
+function gPoll(n){clearTimeout(pollT);const end=Date.now()+6*60e3;
+  const tick=async()=>{if(LS.get('gNonce',null)!==n)return;try{const j=await (await fetch(GC.api+'/auth/poll?n='+n,{cache:'no-store'})).json();if(j.ok&&j.token){gDone(j);return}}catch(e){}
+    if(Date.now()<end)pollT=setTimeout(tick,2000);else $('gWait').hidden=true};tick()}
+document.addEventListener('visibilitychange',()=>{const n=LS.get('gNonce',null);if(document.visibilityState==='visible'&&n&&gReady)gPoll(n)});
+addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.ledgerAuth)gDone(e.data.ledgerAuth)});
+async function gDone(j){LS.set('gNonce',null);clearTimeout(pollT);$('gWait').hidden=true;
+  const keep=cfg&&cfg.g?cfg:{};cfg={g:1,token:j.token,email:j.email,sheet:keep.sheet||'',sheetUrl:keep.sheetUrl||'',quick:keep.quick||''};needLogin=false;LS.set('cfg',cfg);
+  try{const me=await api({action:'me'});Object.assign(cfg,{email:me.email,sheet:me.sheet,sheetUrl:me.sheetUrl,quick:me.quick});LS.set('cfg',cfg)}catch(e){}
+  connUI();status();if(cfg.sheet){closeSettings();toast('已用 '+cfg.email+' 登入');sync()}else openSettings()}
+function gUse(j){server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:j.rules||[],splits:j.splits||[],members:j.members||{},backup:j.backup||{},at:Date.now()};LS.set('cache',server);
+  Object.assign(cfg,{sheet:j.sheet,sheetUrl:j.sheetUrl,quick:j.quick});LS.set('cfg',cfg);lastErr='';rebuild();if(outbox.length)sync()}
+$('gCreate').onclick=async()=>{const b=$('gCreate');b.disabled=true;b.textContent='建立中…';
+  try{const j=await api({action:'create'});gUse(j);closeSettings();toast('已在你的雲端硬碟建立「我的記帳」')}catch(e){toast('建立失敗：'+e.message)}b.disabled=false;b.textContent='在我的雲端硬碟建立新的記帳表'};
+$('gChoose').onclick=async()=>{const b=$('gChoose');b.disabled=true;
+  try{const {access_token}=await api({action:'token'});await loadPicker();
+    const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMode(google.picker.DocsViewMode.LIST);
+    new google.picker.PickerBuilder().addView(view).setOAuthToken(access_token).setDeveloperKey(GC.pickerKey||'').setAppId(GC.appId||'').setLocale('zh-TW').setTitle('選你的記帳表')
+      .setCallback(async d=>{if(d.action!==google.picker.Action.PICKED)return;try{const j=await api({action:'use',id:d.docs[0].id});gUse(j);closeSettings();toast('已接上「'+(d.docs[0].name||'記帳表')+'」')}catch(e){toast('接不上這份記帳表：'+e.message)}}).build().setVisible(true)}
+  catch(e){toast('打不開雲端硬碟：'+e.message)}b.disabled=false};
+function loadPicker(){return new Promise((ok,no)=>{if(window.google&&google.picker)return ok();const sc=document.createElement('script');sc.src='https://apis.google.com/js/api.js';sc.onload=()=>gapi.load('picker',{callback:ok,onerror:no});sc.onerror=()=>no(new Error('載入失敗'));document.head.appendChild(sc)})}
+$('gQr').onclick=async()=>{try{const j=await api({action:'quickReset'});cfg.quick=j.quick;LS.set('cfg',cfg);toast('已產生新的自動記帳網址，舊的捷徑要換成新網址')}catch(e){toast('沒有成功：'+e.message)}};
+let forgetArm=false;$('gForget').onclick=async()=>{if(!forgetArm){forgetArm=true;$('gForget').textContent='再按一次：刪除伺服器上的登入資料並登出（你的記帳表不會被刪）';return}
+  try{await api({action:'forget'})}catch(e){}['cfg','cache','outbox'].forEach(k=>localStorage.removeItem('ledger.'+k));location.reload()};
+$('gOut').onclick=async()=>{if(outbox.length&&!confirm('還有 '+outbox.length+' 筆沒上傳，登出會丟掉這些紀錄。確定登出？'))return;
+  try{await api({action:'logout'})}catch(e){}['cfg','cache','outbox'].forEach(k=>localStorage.removeItem('ledger.'+k));location.reload()};$('setClose').onclick=closeSettings;
 $('setScrim').addEventListener('click',e=>{if(e.target===$('setScrim'))closeSettings()});
 $('setForm').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -1260,6 +1324,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
 if(!window.matchMedia('(display-mode: standalone)').matches&&!navigator.standalone)document.body.classList.add('frame');
 if(linked)setTimeout(()=>{toast('已用連線連結連上');sync()},300);
+if(cfg&&cfg.g&&gReady)setTimeout(async()=>{if(cfg.sheet&&cfg.quick)return;try{const me=await api({action:'me'});Object.assign(cfg,{email:me.email,sheet:me.sheet,sheetUrl:me.sheetUrl,quick:me.quick});LS.set('cfg',cfg);status();if(cfg.sheet)sync();else openSettings()}catch(e){status()}},200);
 // new version check: when you come back to the app, reload if a newer build is online
 const BUILD=document.querySelector('meta[name=build]').content;let lastChk=0;
 async function checkUpdate(){if(Date.now()-lastChk<60000)return;lastChk=Date.now();try{const t=await (await fetch('./index.html?b='+Date.now(),{cache:'no-store'})).text();const m=t.match(/<meta name="build" content="([^"]+)"/);

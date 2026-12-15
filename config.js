@@ -1,0 +1,13 @@
+// 我的記帳：Google 登入設定（這些都是公開的值，不是密碼）
+// api：登入伺服器（Cloudflare Worker）網址，結尾不要加 /
+// clientId：Google OAuth 用戶端 ID
+// pickerKey：Google Picker 用的 API 金鑰（限制只能從你的網站使用）
+// appId：Google Cloud 專案編號（數字）
+// 全部留空的話，App 只會顯示舊的 Apps Script 連線方式。
+window.LEDGER_CONFIG = {
+  api: '',
+  clientId: '',
+  pickerKey: '',
+  appId: '',
+  contact: ''   // 隱私權政策上的聯絡信箱
+};

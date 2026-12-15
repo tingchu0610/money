@@ -1,0 +1,471 @@
+/**
+ * 我的記帳 — 登入伺服器（Cloudflare Worker）
+ *
+ * 讓使用者用 Google 帳號登入，資料存在「他自己的」Google 雲端硬碟裡的一份試算表。
+ * 只要求 drive.file 權限：App 只碰得到它自己建立、或使用者親手選給它的檔案。
+ *
+ * 需要的設定（Cloudflare Worker › Settings › Variables）：
+ *   GOOGLE_CLIENT_ID      Google OAuth 用戶端 ID
+ *   GOOGLE_CLIENT_SECRET  Google OAuth 用戶端密鑰（Secret）
+ *   ENC_KEY               32 bytes 的 base64 字串（Secret），用來加密存放的 Google 授權
+ *   APP_ORIGIN            App 網址，例如 https://money.example.com
+ *   REDIRECT_URI          登入回來的頁面，例如 https://money.example.com/auth.html
+ * KV 命名空間綁定：LEDGER
+ * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
+ */
+
+const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
+const TZ = 'Asia/Taipei';
+const TABS_V = 3;
+const SESSION_TTL = 400 * 86400;
+
+const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
+const HEAD = {
+  [TX]: ['id', '類型', '日期', '金額', '分類', '付款方式／轉出', '轉入', '手續費', '店家／備註', '建立時間', '幣別', '匯率（對台幣）', '轉入金額', '待確認', '對方分攤%'],
+  [ACC]: ['帳戶名稱', '每月預算', '類型', '顏色', '圖示', '幣別', '期初餘額', '結帳日', '繳款日', '扣款帳戶', '自動記帳關鍵字', '年利率%', '每月還款', '貸款已記到'],
+  [CAT]: ['分類名稱', '類型', '圖示', '每月預算'],
+  [RULE]: ['id', '類型', '金額', '分類', '帳戶／轉出', '轉入', '每月幾號', '備註', '已記到', '暫停'],
+  [RATE]: ['幣別', '1 單位換台幣', '名稱'],
+  [SPLIT]: ['id', '旅行／專案', '日期', '項目', '金額', '幣別', '匯率（對台幣）', '付款人', '分給', '各自金額', '類型', '建立時間'],
+  [MEM]: ['旅行／專案', '旅伴']
+};
+const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 4, [RULE]: 10, [RATE]: 2, [SPLIT]: 12, [MEM]: 2 };
+const COL = n => String.fromCharCode(64 + n);
+const DEFAULT_ACC = [['現金', '', '現金・電子支付', '', '', 'TWD'], ['我的銀行', '', '銀行帳戶', '', '', 'TWD'], ['我的信用卡', '', '信用卡', '', '', 'TWD']];
+const DEFAULT_CAT = [['餐飲', '支出', 'meal'], ['交通', '支出', 'bus'], ['購物', '支出', 'bag'], ['居家', '支出', 'home'], ['娛樂', '支出', 'game'],
+  ['旅遊', '支出', 'plane'], ['訂閱', '支出', 'repeat'], ['醫療', '支出', 'med'], ['其他', '支出', 'dots'],
+  ['薪資', '收入', 'briefcase'], ['獎金', '收入', 'gift'], ['投資', '收入', 'chart'], ['其他收入', '收入', 'coin']];
+const RATE_CUR = [['USD', '美元'], ['JPY', '日圓'], ['EUR', '歐元'], ['CNY', '人民幣'], ['HKD', '港幣'], ['GBP', '英鎊'], ['AUD', '澳幣'], ['KRW', '韓元'], ['SGD', '新加坡幣'], ['CAD', '加幣'], ['THB', '泰銖']];
+
+const KIND_TO = { out: '支出', in: '收入', xfer: '轉帳' };
+const KIND_FROM = { '支出': 'out', '收入': 'in', '轉帳': 'xfer', out: 'out', in: 'in', xfer: 'xfer' };
+const CUR_RE = /^[A-Z]{3}$/, ICON_RE = /^[a-z0-9-]{1,20}$/, COLOR_RE = /^#[0-9a-fA-F]{6}$/, IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+class AppError extends Error { constructor(code, status, msg) { super(msg || code); this.code = code; this.status = status || 400; } }
+
+/* ---------- 小工具 ---------- */
+const num = v => { const n = Number(String(v === undefined || v === null ? '' : v).replace(/[,\s$]/g, '')); return isFinite(n) ? n : 0; };
+const day = v => { const n = Math.round(num(v)); return n >= 1 && n <= 31 ? n : 0; };
+const str = v => String(v === undefined || v === null ? '' : v);
+const truthy = v => v === true || str(v).toUpperCase() === 'TRUE';
+function dateStr(v) {
+  const s = str(v).trim().replace(/\//g, '-');
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : s;
+}
+function ym(v) { const s = str(v).trim().replace(/\//g, '-'); const m = s.match(/^(\d{4})-(\d{1,2})/); return m ? m[1] + '-' + m[2].padStart(2, '0') : ''; }
+const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(new Date());
+const names = v => str(v).split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randTok = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+async function sha(s) { return b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
+function b64dec(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+
+async function aesKey(env) { return crypto.subtle.importKey('raw', b64dec(env.ENC_KEY), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function seal(env, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), new TextEncoder().encode(text));
+  return b64u(iv) + '.' + b64u(ct);
+}
+async function open(env, sealed) {
+  const [iv, ct] = sealed.split('.');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64dec(iv) }, await aesKey(env), b64dec(ct)));
+}
+
+/* ---------- KV：使用者、登入、捷徑網址 ---------- */
+const getJ = async (env, k) => { const v = await env.LEDGER.get(k); return v ? JSON.parse(v) : null; };
+const putJ = (env, k, v, ttl) => env.LEDGER.put(k, JSON.stringify(v), ttl ? { expirationTtl: ttl } : undefined);
+
+async function userBySession(env, token) {
+  if (!token || typeof token !== 'string') throw new AppError('login', 401);
+  const sub = await env.LEDGER.get('s:' + await sha(token));
+  if (!sub) throw new AppError('login', 401);
+  const u = await getJ(env, 'u:' + sub);
+  if (!u) throw new AppError('login', 401);
+  return u;
+}
+
+/* ---------- Google OAuth ---------- */
+async function tokenCall(env, params) {
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, ...params })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { if (j.error === 'invalid_grant') throw new AppError('reauth', 401); throw new AppError('google_' + (j.error || r.status), 502); }
+  return j;
+}
+
+async function accessToken(env, u) {
+  const c = await getJ(env, 'a:' + u.sub);
+  if (c && c.exp > Date.now() + 60000) return c.t;
+  if (!u.rt) throw new AppError('reauth', 401);
+  const j = await tokenCall(env, { grant_type: 'refresh_token', refresh_token: await open(env, u.rt) });
+  await putJ(env, 'a:' + u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }, Math.max(60, (j.expires_in || 3600) - 120));
+  return j.access_token;
+}
+
+async function exchange(env, body) {
+  const code = str(body.code), state = str(body.state);
+  if (!code) throw new AppError('no_code');
+  const j = await tokenCall(env, { grant_type: 'authorization_code', code, redirect_uri: env.REDIRECT_URI });
+  const claims = JSON.parse(new TextDecoder().decode(b64dec(str(j.id_token).split('.')[1] || 'e30')));
+  if (!claims.sub) throw new AppError('no_identity', 502);
+  if (claims.aud && claims.aud !== env.GOOGLE_CLIENT_ID) throw new AppError('bad_audience', 502);
+  if (!str(j.scope).includes('drive.file')) throw new AppError('need_drive', 400, '需要允許「存取這個 App 建立的檔案」才能存放記帳表');
+  const u = (await getJ(env, 'u:' + claims.sub)) || { sub: claims.sub, created: Date.now(), backup: { on: false, last: '' } };
+  u.email = claims.email || u.email || '';
+  if (j.refresh_token) u.rt = await seal(env, j.refresh_token);
+  if (!u.rt) throw new AppError('reauth', 401);
+  await putJ(env, 'u:' + u.sub, u);
+  await putJ(env, 'a:' + u.sub, { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }, Math.max(60, (j.expires_in || 3600) - 120));
+  const token = randTok();
+  await env.LEDGER.put('s:' + await sha(token), u.sub, { expirationTtl: SESSION_TTL });
+  const res = { ok: true, token, email: u.email, sheet: !!u.sheet };
+  if (/^[A-Za-z0-9_-]{16,64}$/.test(state)) await putJ(env, 'n:' + state, res, 600);
+  return res;
+}
+
+/* ---------- Google Sheets / Drive ---------- */
+async function g(token, url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+  if (r.status === 401) throw new AppError('reauth', 401);
+  if (r.status === 403 || r.status === 404) {
+    const t = await r.text();
+    throw new AppError('no_access', 403, /notFound|not found/i.test(t) ? '找不到這份記帳表，可能被刪掉了' : '沒有權限開這份記帳表');
+  }
+  if (!r.ok) throw new AppError('google_' + r.status, 502, (await r.text()).slice(0, 300));
+  return r.status === 204 ? {} : r.json();
+}
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const rng = (tab, a, b) => `'${tab}'!${a}:${b}`;
+
+async function ensureTabs(token, id, u, env) {
+  if (u.tabs === TABS_V && u.tabsFor === id) return;
+  const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title))');
+  const have = new Set((meta.sheets || []).map(s => s.properties.title));
+  const missing = Object.keys(HEAD).filter(t => !have.has(t));
+  if (missing.length) {
+    await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: missing.map(t => ({ addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } })) }) });
+    await seed(token, id, missing);
+  }
+  u.tabs = TABS_V; u.tabsFor = id;
+  await putJ(env, 'u:' + u.sub, u);
+}
+
+/** 新分頁：寫標題列和預設內容 */
+async function seed(token, id, tabs) {
+  const data = tabs.map(t => ({ range: rng(t, 'A1', COL(HEAD[t].length) + '1'), values: [HEAD[t]] }));
+  if (tabs.includes(ACC)) data.push({ range: rng(ACC, 'A2', 'F4'), values: DEFAULT_ACC });
+  if (tabs.includes(CAT)) data.push({ range: rng(CAT, 'A2', 'C' + (DEFAULT_CAT.length + 1)), values: DEFAULT_CAT });
+  if (tabs.includes(RATE)) data.push({ range: rng(RATE, 'A2', 'C' + (RATE_CUR.length + 1)), values: RATE_CUR.map((c, i) => [c[0], `=GOOGLEFINANCE("CURRENCY:"&A${i + 2}&"TWD")`, c[1]]) });
+  await g(token, SHEETS + id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }) });
+}
+
+async function createSheet(token) {
+  const ss = await g(token, SHEETS.slice(0, -1), { method: 'POST', body: JSON.stringify({
+    properties: { title: '我的記帳', locale: 'zh_TW', timeZone: TZ },
+    sheets: Object.keys(HEAD).map(t => ({ properties: { title: t, gridProperties: { frozenRowCount: 1 } } }))
+  }) });
+  await seed(token, ss.spreadsheetId, Object.keys(HEAD));
+  return ss.spreadsheetId;
+}
+
+/** 讀整份記帳表（每個分頁從第 2 列開始），回傳每個分頁的資料列 */
+async function load(token, id) {
+  const tabs = Object.keys(HEAD);
+  const q = tabs.map(t => 'ranges=' + encodeURIComponent(rng(t, 'A2', COL(WIDTH[t])))).join('&');
+  const j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
+  const m = { id, dirty: new Set() };
+  tabs.forEach((t, i) => { m[t] = ((j.valueRanges[i] || {}).values || []).map(r => { const a = r.slice(0, WIDTH[t]); while (a.length < WIDTH[t]) a.push(''); return a; }); m[t + '#'] = m[t].length; });
+  return m;
+}
+
+async function save(token, m) {
+  if (!m.dirty.size) return;
+  const data = [], clear = [];
+  for (const t of m.dirty) {
+    const rows = m[t].map(r => r.map(v => v === undefined || v === null ? '' : v));
+    if (rows.length) data.push({ range: rng(t, 'A2', COL(WIDTH[t]) + (rows.length + 1)), values: rows });
+    if (m[t + '#'] > rows.length) clear.push(rng(t, 'A' + (rows.length + 2), COL(WIDTH[t]) + (m[t + '#'] + 1)));
+  }
+  if (clear.length) await g(token, SHEETS + m.id + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: clear }) });
+  if (data.length) await g(token, SHEETS + m.id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+}
+
+/* ---------- 讀成 App 需要的格式（和 Apps Script 版本一樣） ---------- */
+function listTx(m) {
+  return m[TX].filter(r => str(r[1]) || str(r[3])).map((r, i) => {
+    if (!str(r[0]).trim()) { r[0] = 's' + Date.now().toString(36) + i; m.dirty.add(TX); }
+    return { id: str(r[0]).trim(), kind: KIND_FROM[str(r[1]).trim()] || 'out', date: dateStr(r[2]), amt: num(r[3]), cat: str(r[4]), acc: str(r[5]), to: str(r[6]),
+      fee: num(r[7]), note: str(r[8]), ts: num(r[9]), cur: CUR_RE.test(str(r[10]).trim()) ? str(r[10]).trim() : 'TWD', rate: num(r[11]) > 0 ? num(r[11]) : 1,
+      toAmt: num(r[12]), review: truthy(r[13]), split: Math.max(0, Math.min(100, num(r[14]))) };
+  });
+}
+function listAccounts(m) {
+  return m[ACC].filter(r => str(r[0]).trim()).map(r => ({
+    name: str(r[0]).trim(), budget: Math.max(0, num(r[1])), group: str(r[2]).trim() || '其他', color: COLOR_RE.test(str(r[3]).trim()) ? str(r[3]).trim() : '',
+    img: IMG_RE.test(str(r[4])) ? str(r[4]) : '', currency: CUR_RE.test(str(r[5]).trim()) ? str(r[5]).trim() : 'TWD', opening: num(r[6]),
+    stmtDay: day(r[7]), dueDay: day(r[8]), payFrom: str(r[9]).trim(), keys: str(r[10]).trim(), rate: Math.max(0, num(r[11])), loanPay: Math.max(0, num(r[12])), loanDone: ym(r[13]) }));
+}
+function listCats(m) {
+  return m[CAT].filter(r => str(r[0]).trim()).map(r => ({ name: str(r[0]).trim(), kind: str(r[1]).trim() === '收入' ? 'in' : 'out', icon: ICON_RE.test(str(r[2]).trim()) ? str(r[2]).trim() : 'tag', budget: Math.max(0, num(r[3])) }));
+}
+function listRules(m) {
+  return m[RULE].filter(r => str(r[0]).trim()).map(r => ({ id: str(r[0]).trim(), kind: KIND_FROM[str(r[1]).trim()] || 'out', amt: num(r[2]), cat: str(r[3]), acc: str(r[4]),
+    to: str(r[5]), day: day(r[6]) || 1, note: str(r[7]), done: ym(r[8]), paused: truthy(r[9]) }));
+}
+function listRates(m) {
+  const res = { TWD: 1 };
+  m[RATE].forEach(r => { const c = str(r[0]).trim().toUpperCase(), v = Number(r[1]); if (CUR_RE.test(c) && isFinite(v) && v > 0) res[c] = v; });
+  return res;
+}
+function listSplits(m) {
+  return m[SPLIT].filter(r => str(r[0]).trim()).map(r => {
+    let shares = null; try { const o = JSON.parse(str(r[9])); if (o && typeof o === 'object') shares = o; } catch (e) {}
+    const cur = CUR_RE.test(str(r[5]).trim()) ? str(r[5]).trim() : 'TWD';
+    return { id: str(r[0]).trim(), tag: str(r[1]).trim(), date: dateStr(r[2]), item: str(r[3]), amt: num(r[4]), cur, rate: cur === 'TWD' ? 1 : num(r[6]),
+      payer: str(r[7]).trim(), among: names(r[8]), shares, kind: str(r[10]).trim() === '還款' ? 'settle' : 'exp', ts: num(r[11]) };
+  });
+}
+function listMembers(m) { const o = {}; m[MEM].forEach(r => { const t = str(r[0]).trim(); if (t) o[t] = names(r[1]); }); return o; }
+function snapshot(m, u) {
+  return { ok: true, tx: listTx(m), accounts: listAccounts(m), rates: listRates(m), categories: listCats(m), rules: listRules(m), splits: listSplits(m), members: listMembers(m),
+    backup: { on: !!(u.backup && u.backup.on), last: (u.backup && u.backup.last) || '' } };
+}
+
+/* ---------- 寫入：和 Apps Script 版本一樣的動作 ---------- */
+function upsertRow(m, t, key, row, match) {
+  const i = m[t].findIndex(match || (r => str(r[0]).trim() === key));
+  if (i >= 0) m[t][i] = row; else m[t].push(row);
+  m.dirty.add(t);
+}
+function removeRow(m, t, match) { const n = m[t].length; m[t] = m[t].filter(r => !match(r)); if (m[t].length !== n) m.dirty.add(t); }
+function txRow(t) {
+  const kind = KIND_FROM[t.kind] || 'out';
+  return [str(t.id), KIND_TO[kind], dateStr(t.date), num(t.amt), str(t.cat), str(t.acc), kind === 'xfer' ? str(t.to) : '', kind === 'xfer' ? num(t.fee) : '',
+    str(t.note), num(t.ts) || Date.now(), CUR_RE.test(str(t.cur)) ? str(t.cur) : 'TWD', num(t.rate) > 0 ? num(t.rate) : 1,
+    kind === 'xfer' && num(t.toAmt) ? num(t.toAmt) : '', t.review ? 'TRUE' : '', kind === 'out' && num(t.split) > 0 ? Math.min(100, num(t.split)) : ''];
+}
+function account(m, a) {
+  const name = str(a.name).trim(); if (!name) return;
+  let r = m[ACC].find(x => str(x[0]).trim() === name);
+  if (!r) { r = [name, '', '', '', '', '', '', '', '', '', '', '', '', '']; m[ACC].push(r); }
+  const has = k => a[k] !== undefined && a[k] !== null;
+  if (a.group) r[2] = str(a.group);
+  if (has('budget')) r[1] = Math.max(0, Math.round(num(a.budget))) || '';
+  if (has('color')) r[3] = COLOR_RE.test(str(a.color)) ? str(a.color) : '';
+  if (has('img')) r[4] = IMG_RE.test(str(a.img)) && str(a.img).length < 45000 ? str(a.img) : '';
+  if (has('currency')) r[5] = CUR_RE.test(str(a.currency)) ? str(a.currency) : 'TWD';
+  if (has('opening')) r[6] = Math.round(num(a.opening) * 100) / 100;
+  if (has('stmtDay')) r[7] = day(a.stmtDay) || '';
+  if (has('dueDay')) r[8] = day(a.dueDay) || '';
+  if (has('payFrom')) r[9] = str(a.payFrom).trim();
+  if (has('keys')) r[10] = str(a.keys).trim();
+  if (has('rate')) r[11] = Math.max(0, num(a.rate)) || '';
+  if (has('loanPay')) r[12] = Math.max(0, Math.round(num(a.loanPay) * 100) / 100) || '';
+  if (has('loanDone')) r[13] = ym(a.loanDone);
+  m.dirty.add(ACC);
+}
+function category(m, o) {
+  const name = str(o.name).trim(); if (!name) return;
+  const k = o.kind === 'in' ? '收入' : '支出';
+  let r = m[CAT].find(x => str(x[0]).trim() === name && str(x[1]).trim() === k);
+  if (!r) { r = [name, k, 'tag', '']; m[CAT].push(r); }
+  if (o.icon !== undefined && o.icon !== null) r[2] = ICON_RE.test(str(o.icon)) ? str(o.icon) : 'tag';
+  if (o.budget !== undefined && o.budget !== null) r[3] = Math.max(0, Math.round(num(o.budget))) || '';
+  m.dirty.add(CAT);
+}
+function reorder(m, t, order, keyOf) {
+  if (!Array.isArray(order)) return;
+  const pos = new Map(order.map((k, i) => [str(k), i]));
+  m[t] = m[t].map((r, i) => ({ r, p: pos.has(keyOf(r)) ? pos.get(keyOf(r)) : 1e6 + i })).sort((a, b) => a.p - b.p).map(x => x.r);
+  m.dirty.add(t);
+}
+function applyOp(m, op) {
+  switch (op && op.op) {
+    case 'upsert': if (op.tx && op.tx.id) upsertRow(m, TX, str(op.tx.id), txRow(op.tx)); break;
+    case 'delete': removeRow(m, TX, r => str(r[0]).trim() === str(op.id)); break;
+    case 'budget': account(m, { name: op.acc, budget: op.amount === undefined ? 0 : op.amount }); break;
+    case 'account': account(m, op); break;
+    case 'accountDelete': removeRow(m, ACC, r => str(r[0]).trim() === str(op.name).trim()); break;
+    case 'category': category(m, op); break;
+    case 'categoryDelete': removeRow(m, CAT, r => str(r[0]).trim() === str(op.name).trim() && str(r[1]).trim() === (op.kind === 'in' ? '收入' : '支出')); break;
+    case 'accountOrder': reorder(m, ACC, op.names, r => str(r[0]).trim()); break;
+    case 'categoryOrder': reorder(m, CAT, op.keys, r => (str(r[1]).trim() === '收入' ? 'in' : 'out') + ':' + str(r[0]).trim()); break;
+    case 'rule': {
+      const u = op.rule; if (!u || !u.id) break; const kind = KIND_FROM[u.kind] || 'out';
+      upsertRow(m, RULE, str(u.id), [str(u.id), KIND_TO[kind], num(u.amt), str(u.cat), str(u.acc), kind === 'xfer' ? str(u.to) : '', day(u.day) || 1, str(u.note), ym(u.done), u.paused ? 'TRUE' : '']);
+      break;
+    }
+    case 'ruleDelete': removeRow(m, RULE, r => str(r[0]).trim() === str(op.id)); break;
+    case 'split': {
+      const x = op.s; if (!x || !x.id || !str(x.tag).trim()) break; const cur = CUR_RE.test(str(x.cur)) ? str(x.cur) : 'TWD';
+      upsertRow(m, SPLIT, str(x.id), [str(x.id), str(x.tag).trim(), dateStr(x.date), str(x.item), num(x.amt), cur, cur === 'TWD' ? 1 : num(x.rate), str(x.payer).trim(),
+        (x.among || []).map(str).join(','), x.shares ? JSON.stringify(x.shares) : '', x.kind === 'settle' ? '還款' : '花費', num(x.ts) || Date.now()]);
+      break;
+    }
+    case 'splitDelete': removeRow(m, SPLIT, r => str(r[0]).trim() === str(op.id)); break;
+    case 'members': {
+      const tag = str(op.tag).trim(); if (!tag) break; const list = (op.names || []).map(str).map(x => x.trim()).filter(Boolean);
+      if (!list.length) removeRow(m, MEM, r => str(r[0]).trim() === tag); else upsertRow(m, MEM, tag, [tag, list.join(',')]);
+      break;
+    }
+  }
+}
+
+/* ---------- 自動記帳（iPhone 捷徑） ---------- */
+function parseAmount(v) {
+  if (typeof v === 'number') return v;
+  const s = str(v).replace(/,/g, '');
+  const mm = s.match(/(?:NT\$|TWD|\$|新台幣|台幣|金額[:：]?)\s*(\d+(?:\.\d+)?)/i) || s.match(/(\d+(?:\.\d+)?)\s*元/) || s.match(/(\d+(?:\.\d+)?)/);
+  return mm ? Number(mm[1]) : 0;
+}
+function quickAdd(m, p) {
+  const text = str(p.text), card = str(p.card);
+  const amt = parseAmount(p.amount !== undefined && p.amount !== '' ? p.amount : text);
+  if (!(amt > 0)) return { ok: false, error: 'no_amount', message: '沒有找到金額，這筆沒有記' };
+  const accounts = listAccounts(m), hay = (card + ' ' + text).toLowerCase();
+  const hit = l => l.some(k => k && k.length >= 2 && hay.includes(k.toLowerCase()));
+  const pick = l => { if (!l.length) return ''; const c = l.filter(a => a.group === '信用卡'); return (/信用卡|刷卡|card/i.test(hay) && c.length ? c[0] : l[0]).name; };
+  const acc = pick(accounts.filter(a => hit(a.keys.split(/[,，、\s]+/)))) || pick(accounts.filter(a => hit([a.name])));
+  let merchant = str(p.merchant).trim();
+  if (!merchant && text) {
+    const mm = text.match(/(?:特店|商店|店家|商戶|消費地點|消費商店)(?:名稱)?[:：\s]*([^\s,，。\n]{2,30})/) || text.match(/於([^\d\s,，。\n][^\s,，。\n]{1,20}?)(?:消費|刷卡)/);
+    merchant = mm ? mm[1] : '';
+  }
+  const all = listTx(m);
+  let cat = '其他';
+  for (let i = all.length - 1; i >= 0; i--) if (merchant && all[i].kind === 'out' && all[i].note === merchant && all[i].cat) { cat = all[i].cat; break; }
+  const d = today(), now = Date.now();
+  if (all.some(t => t.kind === 'out' && t.date === d && Math.abs(t.amt - amt) < 0.005 && (!acc || t.acc === acc) && now - t.ts < 15 * 60000))
+    return { ok: true, skipped: 'duplicate', message: '這筆剛剛記過了，沒有重複記' };
+  const cur = (accounts.find(a => a.name === acc) || {}).currency || 'TWD', rates = listRates(m);
+  const tx = { id: 'q' + now.toString(36), kind: 'out', date: d, amt, cat, acc, note: merchant || text.slice(0, 30), ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
+  applyOp(m, { op: 'upsert', tx });
+  return { ok: true, added: { amount: amt, account: acc || '（未辨識）', category: cat, note: tx.note },
+    message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
+}
+
+/* ---------- 每月備份：在雲端硬碟「我的記帳備份」複製一份，保留 12 份 ---------- */
+async function backupNow(env, u) {
+  const token = await accessToken(env, u);
+  const q = encodeURIComponent("name='我的記帳備份' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  let folder = ((await g(token, DRIVE + '?q=' + q + '&fields=files(id)')).files || [])[0];
+  if (!folder) folder = await g(token, DRIVE + '?fields=id', { method: 'POST', body: JSON.stringify({ name: '我的記帳備份', mimeType: 'application/vnd.google-apps.folder' }) });
+  const stamp = today();
+  await g(token, DRIVE + '/' + u.sheet + '/copy?fields=id', { method: 'POST', body: JSON.stringify({ name: '我的記帳 備份 ' + stamp, parents: [folder.id] }) });
+  const list = (await g(token, DRIVE + '?q=' + encodeURIComponent(`'${folder.id}' in parents and trashed=false`) + '&orderBy=createdTime desc&fields=files(id,name)&pageSize=100')).files || [];
+  for (const f of list.filter(f => f.name.startsWith('我的記帳 備份')).slice(12)) await g(token, DRIVE + '/' + f.id, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
+  u.backup = { on: true, last: stamp };
+  await putJ(env, 'u:' + u.sub, u);
+}
+
+async function runBackups(env) {
+  if (today().slice(8) !== '01') return;
+  let cursor;
+  do {
+    const page = await env.LEDGER.list({ prefix: 'u:', cursor });
+    for (const k of page.keys) {
+      const u = await getJ(env, k.name);
+      if (u && u.sheet && u.backup && u.backup.on && u.backup.last !== today()) { try { await backupNow(env, u); } catch (e) { console.log('backup failed', u.sub, e.code || e.message); } }
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+}
+
+/* ---------- API ---------- */
+async function quickUrl(env, u, origin) {
+  if (!u.qt) { u.qt = randTok(18); await env.LEDGER.put('q:' + u.qt, u.sub); await putJ(env, 'u:' + u.sub, u); }
+  return origin + '/quick/' + u.qt;
+}
+
+async function api(env, body, origin) {
+  const u = await userBySession(env, body.session);
+  const a = body.action;
+  if (a === 'logout') { await env.LEDGER.delete('s:' + await sha(body.session)); return { ok: true }; }
+  if (a === 'forget') {
+    await env.LEDGER.delete('s:' + await sha(body.session));
+    if (u.qt) await env.LEDGER.delete('q:' + u.qt);
+    await env.LEDGER.delete('a:' + u.sub); await env.LEDGER.delete('u:' + u.sub);
+    if (u.rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: await open(env, u.rt) }) }); } catch (e) {} }
+    return { ok: true };
+  }
+  if (a === 'me') return { ok: true, email: u.email, sheet: u.sheet || '', sheetUrl: u.sheet ? 'https://docs.google.com/spreadsheets/d/' + u.sheet + '/edit' : '', quick: u.sheet ? await quickUrl(env, u, origin) : '', backup: u.backup || { on: false, last: '' } };
+  if (a === 'quickReset') { if (u.qt) await env.LEDGER.delete('q:' + u.qt); u.qt = ''; return { ok: true, quick: await quickUrl(env, u, origin) }; }
+  const token = await accessToken(env, u);
+  if (a === 'token') return { ok: true, access_token: token };
+  if (a === 'create' || a === 'use') {
+    const id = a === 'create' ? await createSheet(token) : str(body.id).trim();
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new AppError('bad_sheet');
+    u.tabs = 0; await ensureTabs(token, id, u, env);
+    u.sheet = id; await putJ(env, 'u:' + u.sub, u);
+    const m = await load(token, id);
+    const snap = snapshot(m, u);
+    await save(token, m);
+    return { ...snap, sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
+  }
+  if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
+  await ensureTabs(token, u.sheet, u, env);
+  if (a === 'list') { const m = await load(token, u.sheet); const s = snapshot(m, u); await save(token, m); return s; }
+  if (a === 'batch') {
+    const m = await load(token, u.sheet);
+    for (const op of body.ops || []) applyOp(m, op);
+    const snap = snapshot(m, u);
+    await save(token, m);
+    return snap;
+  }
+  if (a === 'backup') {
+    if (body.on) await backupNow(env, u); else { u.backup = { on: false, last: (u.backup && u.backup.last) || '' }; await putJ(env, 'u:' + u.sub, u); }
+    return { ok: true, backup: u.backup };
+  }
+  throw new AppError('bad_action');
+}
+
+async function quick(env, qt, body) {
+  const sub = await env.LEDGER.get('q:' + qt);
+  if (!sub) throw new AppError('bad_link', 404, '這個自動記帳網址已經失效，請到 App 的捷徑設定教學重新複製');
+  const u = await getJ(env, 'u:' + sub);
+  if (!u || !u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
+  const token = await accessToken(env, u);
+  await ensureTabs(token, u.sheet, u, env);
+  const m = await load(token, u.sheet);
+  const res = quickAdd(m, body);
+  await save(token, m);
+  return res;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const cors = { 'Access-Control-Allow-Origin': env.APP_ORIGIN || '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
+    if (env.DEV_ORIGIN && req.headers.get('Origin') === env.DEV_ORIGIN) cors['Access-Control-Allow-Origin'] = env.DEV_ORIGIN;
+    const reply = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    try {
+      if (url.pathname === '/' && req.method === 'GET') return new Response('我的記帳 登入伺服器運作中', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      if (url.pathname === '/auth/poll') {
+        const n = url.searchParams.get('n') || '';
+        const v = /^[A-Za-z0-9_-]{16,64}$/.test(n) ? await getJ(env, 'n:' + n) : null;
+        if (!v) return reply({ ok: false, pending: true });
+        await env.LEDGER.delete('n:' + n);
+        return reply(v);
+      }
+      if (req.method !== 'POST') return reply({ ok: false, error: 'not_found' }, 404);
+      let body = {};
+      try { body = JSON.parse(await req.text() || '{}'); } catch (e) { return reply({ ok: false, error: 'bad_json' }, 400); }
+      if (url.pathname === '/auth/exchange') return reply(await exchange(env, body));
+      if (url.pathname === '/api') return reply(await api(env, body, url.origin));
+      const qm = url.pathname.match(/^\/quick\/([A-Za-z0-9_-]{16,64})$/);
+      if (qm) return reply(await quick(env, qm[1], body));
+      return reply({ ok: false, error: 'not_found' }, 404);
+    } catch (e) {
+      if (e instanceof AppError) return reply({ ok: false, error: e.code, message: e.message !== e.code ? e.message : undefined }, e.status);
+      console.log('error', e && e.stack || e);
+      return reply({ ok: false, error: 'server', message: '伺服器出錯了，稍後再試' }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) { ctx.waitUntil(runBackups(env)); }
+};
+

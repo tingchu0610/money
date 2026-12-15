@@ -40,6 +40,7 @@ h2{font-size:19px;margin:26px 0 10px}
 li p .en,td .en{display:inline;margin:0 0 0 4px}
 .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--hero);margin-left:6px;vertical-align:2px}
 .back{display:inline-block;margin-bottom:14px;color:var(--acc);text-decoration:none;font-weight:700}
+.gm #kNote{display:none}
 </style>
 </head>
 <body>
@@ -51,7 +52,8 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 
 <div class="kv" id="kv"><div><span>網址</span><code id="vUrl">（在 App 的設定連好後這裡會出現）</code><button type="button" data-cp="vUrl">複製</button></div>
 <div><span>連線密鑰</span><code id="vKey">••••••</code><button type="button" data-cp="vKey">複製</button></div></div>
-<p class="note">密鑰等於你記帳表的鑰匙，只貼在你自己手機的捷徑裡，不要傳給別人。</p>
+<p class="note" id="gNote" hidden>你是用 Google 帳戶登入的：捷徑只要貼上面這一個網址，<b>不用填 action 和 key</b>，下面表格裡也已經拿掉這兩欄。這個網址等於你的記帳表鑰匙，只放在自己手機的捷徑裡；外流的話，到 App 設定重新產生一個。</p>
+<p class="note" id="kNote">密鑰等於你記帳表的鑰匙，只貼在你自己手機的捷徑裡，不要傳給別人。</p>
 
 <p class="note">手機是英文介面的話，看每一步灰色的英文名稱。</p>
 
@@ -95,6 +97,11 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 </main>
 <script>
 let c=null;try{c=JSON.parse(localStorage.getItem('ledger.cfg'))}catch(e){}
+if(c&&c.g){document.body.classList.add('gm');document.getElementById('kv').children[1].hidden=true;
+  document.querySelectorAll('td:first-child').forEach(td=>{if(/^(action|key)$/.test(td.textContent.trim()))td.parentElement.hidden=true});
+  document.getElementById('gNote').hidden=false;
+  if(c.quick){document.getElementById('vUrl').textContent=c.quick}else document.querySelectorAll('[data-cp]').forEach(b=>b.disabled=true)}
+else
 if(c&&c.url){document.getElementById('vUrl').textContent=c.url.replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//,'https://script.google.com/macros/s/');document.getElementById('vKey').dataset.v=c.key||''}
 else document.querySelectorAll('[data-cp]').forEach(b=>b.disabled=true);
 let ok=false;const lid=(()=>{try{const f=JSON.parse(localStorage.getItem('ledger.feat')||'{}');return f.lock?JSON.parse(localStorage.getItem('ledger.lockId')||'""'):''}catch(e){return ''}})();
