@@ -434,7 +434,7 @@ async function myTrips(env, u) {
   for (const id of u.trips || []) {
     const t = await getJ(env, 't:' + id);
     if (!t || !t.people.some(p => p.sub === u.sub)) continue;
-    keep.push(id); out.push(t);
+    keep.push(id); if (!t.stopped) out.push(t);
   }
   if (keep.length !== (u.trips || []).length) { u.trips = keep; await putJ(env, 'u:' + u.sub, u); }
   return Promise.all(out.map(t => tripView(env, t, u.sub)));
@@ -446,12 +446,13 @@ async function withTrips(env, u, snap) {
   snap.splits = snap.splits.filter(x => !tags.has(x.tag)).concat(...trips.map(t => t.splits));
   for (const t of trips) { snap.members[t.tag] = t.people.map(p => p.name); delete t.splits; }
   snap.trips = trips;
+  snap.paused = Object.keys(u.paused || {});
   return snap;
 }
 /** 套用某趟旅行的 ops（split / splitDelete / members） */
 async function tripOps(env, u, id, ops) {
   const t = await getJ(env, 't:' + id);
-  if (!t) return;
+  if (!t || t.stopped) return;
   const me = meOf(t, u.sub); if (!me) return;
   const token = await ownerToken(env, t);
   let rows = null, people = false;
@@ -482,6 +483,11 @@ async function tripShare(env, u, token, m, body) {
   const tag = str(body.tag).trim().replace(/^#/, '');
   if (!tag) throw new AppError('bad_tag');
   for (const id of u.trips || []) { const o = await getJ(env, 't:' + id); if (o && o.tag === tag && o.people.some(p => p.sub === u.sub)) throw new AppError('already', 409, '#' + tag + ' 已經在共享了'); }
+  const old = u.paused && u.paused[tag] ? await getJ(env, 't:' + u.paused[tag]) : null;
+  if (old && old.owner === u.sub) {
+    try { await tripResume(env, u, token, m, old); return; } catch (e) { if (!(e instanceof AppError) || e.code !== 'no_access') throw e; }
+  }
+  if (u.paused) delete u.paused[tag];
   const me = cleanName(body.name) || cleanName(u.email.split('@')[0]) || '發起人';
   const local = listSplits(m).filter(x => x.tag === tag), names = (listMembers(m)[tag] || []).map(cleanName).filter(n => n && n !== me && n !== ME);
   const ss = await g(token, SHEETS.slice(0, -1), { method: 'POST', body: JSON.stringify({
@@ -499,10 +505,23 @@ async function tripShare(env, u, token, m, body) {
   u.trips = [...(u.trips || []), t.id]; await putJ(env, 'u:' + u.sub, u);
   removeRow(m, SPLIT, r => str(r[1]).trim() === tag); removeRow(m, MEM, r => str(r[0]).trim() === tag);
 }
+/** 恢復共享：同一份表、同一個邀請連結，之前加入的旅伴自動又看得到 */
+async function tripResume(env, u, token, m, t) {
+  const me = meOf(t, u.sub);
+  const local = listSplits(m).filter(x => x.tag === t.tag).map(x => toSheet(x, me));
+  for (const n of [...(listMembers(m)[t.tag] || []), ...local.flatMap(x => [x.payer, ...x.among])].map(cleanName))
+    if (n && n !== ME && !t.people.some(p => p.name === n)) t.people.push({ name: n });
+  await g(token, SHEETS + t.sheet + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: [rng(TS, 'A2', 'L')] }) });
+  if (local.length) await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A2', 'L' + (local.length + 1))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: local.map(splitRow) }) });
+  delete t.stopped; await putJ(env, 't:' + t.id, t); await writePeople(env, t, token);
+  delete u.paused[t.tag]; u.trips = [...(u.trips || []).filter(x => x !== t.id), t.id]; await putJ(env, 'u:' + u.sub, u);
+  removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag); removeRow(m, MEM, r => str(r[0]).trim() === t.tag);
+}
 async function tripByCode(env, code) {
   const id = /^[A-Za-z0-9_-]{8,32}$/.test(str(code)) ? await env.LEDGER.get('i:' + code) : null;
   const t = id ? await getJ(env, 't:' + id) : null;
   if (!t) throw new AppError('bad_invite', 404, '這個邀請連結已經失效，請發起人重新傳一次');
+  if (t.stopped) throw new AppError('paused', 409, '發起人暫停了 #' + t.tag + ' 的共享，等他恢復後再打開這個連結');
   return t;
 }
 async function tripJoin(env, u, m, body) {
@@ -535,7 +554,8 @@ async function tripLeave(env, u, m, body) {
     for (const x of list) applyOp(m, { op: 'split', s: { ...x, tag: t.tag } });
     const others = t.people.map(p => p.name).filter(n => n !== me);
     applyOp(m, { op: 'members', tag: t.tag, names: others });
-    await env.LEDGER.delete('i:' + t.invite); await env.LEDGER.delete('t:' + t.id);
+    t.stopped = Date.now(); await putJ(env, 't:' + t.id, t);
+    u.paused = { ...(u.paused || {}), [t.tag]: t.id };
   }
   u.trips = (u.trips || []).filter(x => x !== t.id); await putJ(env, 'u:' + u.sub, u);
 }
