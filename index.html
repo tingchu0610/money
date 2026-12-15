@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v35">
+<meta name="build" content="ledger-v36">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -414,7 +414,14 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .tgl::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s}
 .tgl[aria-checked=true]{background:var(--grow)}.tgl[aria-checked=true]::after{transform:translateX(20px)}
 .lock[hidden]{display:none}
-.lock{position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.lock{position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
+.lock img{border-radius:18px;border:1px solid var(--line)}.lock p{margin:4px 0 0;font-weight:700;font-size:17px}.lock small{min-height:18px;color:var(--acc);font-size:13px}
+.pdots{display:flex;gap:16px;justify-content:center;margin:4px 0}.pdots i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--ink);transition:background .1s}.pdots i.on{background:var(--ink)}
+.pdots.shake{animation:shake .35s}@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:14px 26px;justify-content:center;margin:10px auto 6px}
+.pad>button{width:72px;height:72px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:500 26px/1 var(--nf);color:var(--ink)}
+.pad>button:active{background:var(--sel)}.pad>button.pk{border:0;background:none;font-size:22px;display:grid;place-items:center}
+.feat.sub{padding-left:14px;border-left:2px solid var(--line);margin-left:4px}
 .lock img{border-radius:22px}.lock p{font-size:17px;font-weight:600;margin:0}.lock .btn{min-width:200px}.lock small{color:var(--mute);font-size:13px;min-height:1em}
 .set hr{border:0;border-top:1px solid var(--line);margin:18px 0 6px}
 .themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -572,7 +579,22 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
-<div id="lockScr" class="lock" hidden><img src="icons/icon-192.png" alt="" width="84" height="84"><p>Maneki Neko 已上鎖</p><button type="button" class="btn pri" id="unlockB">用 Face ID 解鎖</button><small id="lockMsg"></small></div>
+<div id="lockScr" class="lock" hidden>
+  <img src="icons/icon-192.png" alt="" width="72" height="72">
+  <p id="lockT">輸入密碼解鎖</p>
+  <div class="pdots" id="lockDots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <small id="lockMsg" role="status"></small>
+  <div class="pad" id="lockPad"></div>
+  <button type="button" class="lnk" id="lockForgot" style="color:var(--mute);font-size:13px">忘記密碼</button>
+</div>
+<div id="lockCover" class="lock" hidden aria-hidden="true"><img src="icons/icon-192.png" alt="" width="72" height="72"></div>
+<div class="scrim" id="pinScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pinT" style="text-align:center">
+    <div class="grab"></div>
+    <div class="hd"><button type="button" id="pinCancel">取消</button><b id="pinT">設定 App 鎖</b><span class="hsp"></span></div>
+    <div id="pinBody"></div>
+  </div>
+</div>
 
 <script>
 {
@@ -629,7 +651,7 @@ let cfg=LS.get('cfg',null);
 const FEATS=[
  ['review','自動記帳（待確認）','用 iPhone 捷徑在刷卡時自動記，記進來先放「待確認」'],
  ['tags','旅行／專案標籤','備註加 #標籤（例如 #北海道），統計整趟花多少；旅行中新紀錄自動加'],
- ['lock','App 鎖','打開 App 時要用 Face ID 或密碼解鎖']];
+ ['lock','App 鎖','打開 App 時要輸入 4 位數密碼，也可以用 Face ID']];
 const FEAT_DEF={recent:1,repeat:1,bills:1,accBudget:1,catBudget:1,review:1,split:0,trends:1,calendar:1,lock:0,tags:1};
 let feat={...FEAT_DEF,...LS.get('feat',{})};
 const ALWAYS=new Set(['recent','repeat','bills','accBudget','catBudget','trends','calendar']);
@@ -841,7 +863,7 @@ function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTa
   $('spAddBtn').hidden=!$('spForm').hidden||ppl.length<2;
   $('spList').innerHTML=c.items.length?'<span class="lbl" style="margin-top:14px">紀錄</span>'+[...c.items].sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0)).map(x=>`<div class="spit"><span>${x.kind==='settle'?`${esc(x.payer)} 還 ${esc(x.among[0])}`:esc(x.item||'共同花費')}<small>${mdStr(new Date(x.date+'T00:00:00'))} · ${x.kind==='settle'?'還款':esc(x.payer)+' 付 · '+(x.shares?'自訂分配':'分給 '+((x.among&&x.among.length)||ppl.length)+' 人')}</small></span><span style="text-align:right"><b class="num">${esc(fxAmt(x.amt,x.cur||'TWD'))}</b>${x.cur&&x.cur!=='TWD'?`<small>≈ ${money(spTwd(x))}</small>`:''}</span><button type="button" data-spdel="${esc(x.id)}" class="${spDel===x.id?'arm':''}">${spDel===x.id?'確定刪除':'刪除'}</button></div>`).join(''):''}
 let spShareOpen=false,spStopArm=false,shCopied=false,shCopyT=0;
-const shareUrl=t=>location.origin+location.pathname+'#join='+t.invite;
+const shareUrl=t=>location.origin+location.pathname+'?openExternalBrowser=1#join='+t.invite;
 // 複製邀請連結：剪貼簿 → 舊方法 → 選起來讓使用者自己複製；每一種都有回饋
 async function copyInvite(t,quiet){const url=shareUrl(t);let ok=false;
   try{await navigator.clipboard.writeText(url);ok=true}catch(e){}
@@ -1240,7 +1262,7 @@ $('toGoogle').onclick=()=>{toG=true;connUI();toast('登入後選「我已經有�
 const SCOPE='openid email https://www.googleapis.com/auth/drive.file';
 const redirectUri=()=>new URL('auth.html',location.href.split('#')[0].split('?')[0]).href;
 let pollT=0;
-$('gLogin').onclick=()=>{const n=b64u(crypto.getRandomValues(new Uint8Array(18)));LS.set('gNonce',n);
+$('gLogin').onclick=()=>{if(inApp){toast('Google 不允許在聊天 App 裡登入，請用 Safari 或 Chrome 打開這個網址');return}const n=b64u(crypto.getRandomValues(new Uint8Array(18)));LS.set('gNonce',n);
   const u='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:GC.clientId,redirect_uri:redirectUri(),response_type:'code',scope:SCOPE,access_type:'offline',prompt:'consent',state:n});
   const w=window.open(u,'_blank');if(!w){location.href=u;return}$('gWait').hidden=false;gPoll(n)};
 function gPoll(n){clearTimeout(pollT);const end=Date.now()+6*60e3;
@@ -1292,12 +1314,12 @@ let tt;function toast(m,act,fn){const t=$('toast');t.textContent=m;if(act){const
 function note(m){$('note').hidden=!m;$('note').textContent=m||''}
 
 // feature switches
-function drawFeats(){$('feats').innerHTML=FEATS.map(([k,n,d])=>`<div class="feat"><span><b>${n}</b><small>${d}</small></span><button type="button" class="tgl" data-ft="${k}" role="switch" aria-checked="${F(k)}" aria-label="${n}"></button></div>`).join('');
+function drawFeats(){$('feats').innerHTML=FEATS.map(([k,n,d])=>`<div class="feat"><span><b>${n}</b><small>${d}</small></span><button type="button" class="tgl" data-ft="${k}" role="switch" aria-checked="${F(k)}" aria-label="${n}"></button></div>${k==='lock'&&F('lock')?lockRows():''}`).join('');
   $('splitCfg').hidden=!F('split');$('scLink').hidden=!F('review');$('pName').value=partner;
   const bk=server.backup||{};$('bkSw').setAttribute('aria-checked',!!bk.on);$('bkLast').textContent=bk.last?'。上次備份 '+bk.last:'';
   $('ruleSec').hidden=!F('repeat')}
 $('feats').addEventListener('click',async e=>{const b=e.target.closest('[data-ft]');if(!b)return;const k=b.dataset.ft,on=!F(k);
-  if(k==='lock'){if(on){if(!(await lockEnroll()))return}else LS.set('lockId','')}
+  if(k==='lock'){if(on){openPin('new');return}LS.set('lockId','');LS.set('lockPin',null);toast('已關閉 App 鎖')}
   feat[k]=on?1:0;LS.set('feat',feat);
   if(k==='split'&&on&&!accounts.some(a=>a.name===PACC))queue({op:'account',name:PACC,group:'其他'});
   drawFeats();render()});
@@ -1310,17 +1332,68 @@ $('bkSw').onclick=async()=>{const on=$('bkSw').getAttribute('aria-checked')!=='t
 // app lock — local only: stops someone picking up your phone; the data in your Sheet is not encrypted
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const ub64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-async function lockEnroll(){try{
-  if(!window.PublicKeyCredential||!navigator.credentials){toast('這個瀏覽器不支援 Face ID／指紋解鎖');return false}
-  const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Maneki Neko'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'ledger',displayName:'Maneki Neko'},
-    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
-  LS.set('lockId',b64u(c.rawId));toast('已開啟 App 鎖');return true}catch(e){toast(e&&e.name==='NotAllowedError'?'沒有開啟：你取消了，或 iPhone 的 iCloud 鑰匙圈沒打開':'沒有開啟 App 鎖（'+(e&&e.name||'錯誤')+'）');return false}}
-let locked=false,hidAt=0;
-function lockNow(){if(!F('lock')||!LS.get('lockId',''))return;locked=true;$('lockScr').hidden=false;$('lockMsg').textContent=''}
-async function unlock(){try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:ub64(LS.get('lockId',''))}],userVerification:'required',timeout:60000}});
-  locked=false;$('lockScr').hidden=true}catch(e){$('lockMsg').textContent='沒有解鎖，再試一次'}}
-$('unlockB').onclick=unlock;
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hidAt=Date.now();else if(!locked&&hidAt&&Date.now()-hidAt>60000)lockNow()});
+// App 鎖：4 位數密碼是基本（不用系統的通行金鑰視窗），Face ID 是選用的快速解鎖
+async function pinHash(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+  return b64u(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:100000,hash:'SHA-256'},k,256))}
+let canBio=null;
+async function bioAvail(){if(canBio!==null)return canBio;try{canBio=!!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){canBio=false}return canBio}
+const bioName=()=>/iPhone|iPad|Macintosh/.test(navigator.userAgent)?(/iPhone|iPad/.test(navigator.userAgent)?'Face ID':'Touch ID'):/Windows/.test(navigator.userAgent)?'Windows Hello':'指紋／臉部辨識';
+async function bioEnroll(){try{
+  const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Maneki Neko'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'App 鎖',displayName:'Maneki Neko App 鎖'},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged',requireResidentKey:false},attestation:'none',hints:['client-device'],timeout:60000}});
+  LS.set('lockId',b64u(c.rawId));return true}catch(e){toast(e&&e.name==='NotAllowedError'?'沒有開啟 '+bioName()+'，之後用密碼解鎖':'這台裝置不能用 '+bioName()+'，用密碼解鎖就好');return false}}
+function lockRows(){const bio=!!LS.get('lockId','');return `<div class="feat sub"><span><b>${bioName()} 解鎖</b><small>${bio?'開啟中，解鎖時按鍵盤左下角的按鈕':'用'+bioName()+'就不用每次輸入密碼'}</small></span><button type="button" class="tgl" id="bioSw" role="switch" aria-checked="${bio}" aria-label="${bioName()} 解鎖"></button></div><div class="feat sub"><span><b>更改密碼</b></span><button type="button" class="btn" id="pinChange" style="height:34px;font-size:14px">更改</button></div>`}
+$('feats').addEventListener('click',async e=>{
+  if(e.target.closest('#pinChange')){openPin('new');return}
+  const b=e.target.closest('#bioSw');if(!b)return;
+  if(LS.get('lockId','')){LS.set('lockId','');toast('已關閉 '+bioName()+' 解鎖');drawFeats();return}
+  if(!(await bioAvail())){toast('這台裝置沒有可用的 '+bioName()+'，用密碼解鎖就好');return}
+  if(await bioEnroll()){toast('已開啟 '+bioName()+' 解鎖');drawFeats()}});
+// 設定密碼：輸入兩次
+let pinStep=null,pinFirst='',pinBuf='';
+const padHtml=(bio)=>[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-k="${n}">${n}</button>`).join('')+(bio?`<button type="button" data-k="bio" class="pk" aria-label="${bioName()}">${bioName()==='Face ID'?'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/></svg>':'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 11a5 5 0 0 1 10 0v2M12 11v6M9 13v3a3 3 0 0 0 1 2M15 14v2"/></svg>'}</button>`:'<span></span>')+`<button type="button" data-k="0">0</button><button type="button" data-k="del" class="pk" aria-label="刪除">⌫</button>`;
+function openPin(mode){pinStep='new';pinFirst='';pinBuf='';$('pinT').textContent=LS.get('lockPin',null)?'更改密碼':'設定 App 鎖';drawPin('設定 4 位數密碼','打開 App 時輸入這組密碼。只存在這台裝置。');$('pinScrim').hidden=false;document.body.style.overflow='hidden'}
+function drawPin(t,sub){$('pinBody').innerHTML=`<p style="font-weight:700;margin:6px 0 2px">${t}</p><p class="hint" style="margin:0 0 14px">${sub}</p><div class="pdots" id="pinDots"><i></i><i></i><i></i><i></i></div><div class="pad" id="pinPad">${padHtml(false)}</div>`}
+function dots(el,n){el.querySelectorAll('i').forEach((d,i)=>d.classList.toggle('on',i<n))}
+function closePin(){$('pinScrim').hidden=true;document.body.style.overflow='';pinStep=null;drawFeats()}
+$('pinCancel').onclick=closePin;
+$('pinBody').addEventListener('click',async e=>{const k=e.target.closest('[data-k]');if(!k)return;const v=k.dataset.k;
+  if(pinStep==='bio'){return}
+  if(v==='del'){pinBuf=pinBuf.slice(0,-1);dots($('pinDots'),pinBuf.length);return}
+  if(!/^\d$/.test(v)||pinBuf.length>=4)return;pinBuf+=v;dots($('pinDots'),pinBuf.length);if(pinBuf.length<4)return;
+  await new Promise(r=>setTimeout(r,120));
+  if(pinStep==='new'){pinFirst=pinBuf;pinBuf='';pinStep='again';drawPin('再輸入一次','確認剛剛的密碼');return}
+  if(pinBuf!==pinFirst){pinBuf='';pinFirst='';pinStep='new';drawPin('兩次不一樣，重新設定','設定 4 位數密碼');$('pinDots').classList.add('shake');return}
+  const salt=b64u(crypto.getRandomValues(new Uint8Array(12)));LS.set('lockPin',{salt,h:await pinHash(pinBuf,salt)});feat.lock=1;LS.set('feat',feat);pinBuf='';
+  if(!LS.get('lockId','')&&await bioAvail()){pinStep='bio';$('pinBody').innerHTML=`<p style="font-weight:700;margin:10px 0 4px">密碼設定好了</p><p class="hint" style="margin:0 0 16px">要不要也用 ${bioName()} 解鎖？看一下手機就打開，不用每次輸入密碼。</p><button type="button" class="btn pri" id="pinBio" style="width:100%">使用 ${bioName()}</button><button type="button" class="btn" id="pinNoBio" style="width:100%;margin-top:8px">先不要，用密碼就好</button>`;return}
+  toast('已開啟 App 鎖');closePin()});
+$('pinBody').addEventListener('click',async e=>{if(pinStep!=='bio')return;
+  if(e.target.closest('#pinNoBio')){toast('已開啟 App 鎖');closePin();return}
+  if(e.target.closest('#pinBio')){const ok=await bioEnroll();toast(ok?'已開啟 App 鎖和 '+bioName()+' 解鎖':'已開啟 App 鎖');closePin()}});
+// 鎖定畫面
+let locked=false,hidAt=0,lockBuf='',lockFails=0,lockUntil=0;
+const lockOn=()=>F('lock')&&(LS.get('lockPin',null)||LS.get('lockId',''));
+function lockNow(){if(!lockOn())return;locked=true;lockBuf='';$('lockScr').hidden=false;$('lockMsg').textContent='';const pin=!!LS.get('lockPin',null),bio=!!LS.get('lockId','');
+  $('lockT').textContent=pin?'輸入密碼解鎖':'用 '+bioName()+' 解鎖';$('lockDots').hidden=!pin;$('lockPad').innerHTML=pin?padHtml(bio):`<button type="button" class="btn pri" data-k="bio" style="grid-column:1/-1">用 ${bioName()} 解鎖</button>`;dots($('lockDots'),0);
+  if(bio)setTimeout(bioUnlock,250)}
+let bioBusy=false;
+async function bioUnlock(){if(bioBusy||!locked)return;bioBusy=true;try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:ub64(LS.get('lockId','')),transports:['internal']}],userVerification:'required',hints:['client-device'],timeout:60000}});unlocked()}
+  catch(e){if(LS.get('lockPin',null))$('lockMsg').textContent='';else $('lockMsg').textContent='沒有解鎖，再試一次'}bioBusy=false}
+function unlocked(){locked=false;lockBuf='';lockFails=0;$('lockScr').hidden=true}
+$('lockPad').addEventListener('click',async e=>{const k=e.target.closest('[data-k]');if(!k)return;const v=k.dataset.k;
+  if(v==='bio'){bioUnlock();return}
+  if(Date.now()<lockUntil){$('lockMsg').textContent='請 '+Math.ceil((lockUntil-Date.now())/1000)+' 秒後再試';return}
+  if(v==='del'){lockBuf=lockBuf.slice(0,-1);dots($('lockDots'),lockBuf.length);return}
+  if(lockBuf.length>=4)return;lockBuf+=v;dots($('lockDots'),lockBuf.length);if(lockBuf.length<4)return;
+  const p=LS.get('lockPin',null);if(p&&await pinHash(lockBuf,p.salt)===p.h){unlocked();return}
+  lockFails++;lockBuf='';$('lockDots').classList.remove('shake');void $('lockDots').offsetWidth;$('lockDots').classList.add('shake');setTimeout(()=>dots($('lockDots'),0),300);
+  if(lockFails>=5){lockUntil=Date.now()+30000;lockFails=0;$('lockMsg').textContent='錯太多次，30 秒後再試'}else $('lockMsg').textContent='密碼不對，再試一次'});
+let forgotArm=false;
+$('lockForgot').onclick=()=>{if(!forgotArm){forgotArm=true;$('lockMsg').textContent=outbox.length?'會登出並清掉這台裝置上的資料（還有 '+outbox.length+' 筆沒上傳會遺失）。記帳表裡的資料不受影響。再按一次確定':'會登出並清掉這台裝置上的資料，記帳表裡的資料不受影響，重新登入就回來了。再按一次確定';return}
+  ['cfg','cache','outbox','lockPin','lockId'].forEach(k=>localStorage.removeItem('ledger.'+k));feat.lock=0;LS.set('feat',feat);location.reload()};
+// 開了 App 鎖時，切到背景就先蓋住畫面（App 切換器的縮圖看不到金額），回來 1 分鐘內直接打開
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){hidAt=Date.now();if(lockOn()&&!locked)$('lockCover').hidden=false}
+  else{$('lockCover').hidden=true;if(!locked&&hidAt&&Date.now()-hidAt>60000)lockNow()}});
 lockNow();
 
 // theme picker
@@ -1425,12 +1498,15 @@ $('catList').addEventListener('click',e=>{
   if(cats.filter(c=>c.kind===ck).length<=1){toast('至少要留一個分類');delCat=null;drawCatMgr();return}
   delCat=null;queue({op:'categoryDelete',name:n,kind:ck});toast('已刪除「'+n+'」')});
 
+// App 內建瀏覽器（LINE、FB、IG…）不能用 Google 登入
+const inApp=/Line\/|FBAN|FBAV|Instagram|MicroMessenger|KAKAOTALK/i.test(navigator.userAgent);
 // ---------- 加入共享旅行：#join=<邀請碼> ----------
-{const m=location.hash.match(/^#join=([A-Za-z0-9_-]{8,32})$/);if(m){LS.set('join',m[1]);history.replaceState(null,'',location.pathname+location.search)}}
+{const m=location.hash.match(/^#join=([A-Za-z0-9_-]{8,32})$/);if(m){LS.set('join',m[1]);history.replaceState(null,'',location.pathname)}}
 let jnPick='';
 async function checkJoin(){const code=LS.get('join',null);if(!code)return;
   $('joinScrim').hidden=false;document.body.style.overflow='hidden';
   if(!gReady){$('jnBody').innerHTML='<p class="hint">這個 App 還沒開啟 Google 登入，沒辦法加入共享旅行。</p>';return}
+  if(inApp&&!(cfg&&cfg.g)){$('jnBody').innerHTML=`<p>有人邀請你一起記旅行的分帳。</p><p class="hint">這個畫面是在聊天 App 裡打開的，Google 不允許在這裡登入。請按右上角的「⋯」或分享按鈕，選「用瀏覽器開啟」（Safari 或 Chrome）再登入。</p><button type="button" class="btn" id="jnCopy" style="width:100%">複製這個連結</button>`;return}
   if(!(cfg&&cfg.g&&cfg.sheet)){$('jnBody').innerHTML=`<p>有人邀請你一起記旅行的分帳。</p><p class="hint">先用你自己的 Google 帳戶登入 Maneki Neko${cfg&&!cfg.g?'（共享旅行需要 Google 登入）':''}，登入好會自動回到這裡。</p><button type="button" class="btn pri" id="jnLogin" style="width:100%">用 Google 登入</button>`;return}
   try{const j=await api({action:'tripPeek',code});
     if(j.member){LS.set('join',null);closeJoin();await sync();if(tripBy(j.tag))openSplit(j.tag);return}
@@ -1445,6 +1521,7 @@ function closeJoin(){$('joinScrim').hidden=true;document.body.style.overflow=''}
 $('jnClose').onclick=()=>{LS.set('join',null);closeJoin()};
 $('jnBody').addEventListener('click',async e=>{
   if(e.target.closest('#jnLogin')){closeJoin();openSettings();return}
+  if(e.target.closest('#jnCopy')){const u=location.origin+location.pathname+'#join='+LS.get('join','');try{await navigator.clipboard.writeText(u);toast('已複製，貼到 Safari 或 Chrome 打開')}catch(err){prompt('複製這個連結',u)}return}
   const c=e.target.closest('[data-jn]');if(c){jnPick=c.dataset.jn;$('jnName').value='';$('jnNames').querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c));return}
   if(e.target.closest('#jnGo')){const name=($('jnName').value.trim()||jnPick).replace(/[,，、#\s]+/g,'');if(!name){toast('選你的名字，或輸入一個');return}
     const b=$('jnGo');b.disabled=true;b.textContent='加入中…';const j=await tripCall({action:'tripJoin',code:LS.get('join',''),name},'已加入');
@@ -1464,7 +1541,8 @@ if(cfg&&cfg.g&&gReady)setTimeout(async()=>{if(cfg.sheet&&cfg.quick)return;try{co
 // new version check: when you come back to the app, reload if a newer build is online
 const BUILD=document.querySelector('meta[name=build]').content;let lastChk=0;
 async function checkUpdate(){if(Date.now()-lastChk<60000)return;lastChk=Date.now();try{const t=await (await fetch('./index.html?b='+Date.now(),{cache:'no-store'})).text();const m=t.match(/<meta name="build" content="([^"]+)"/);
-  if(m&&m[1]!==BUILD){const busy=[...document.querySelectorAll('.scrim')].some(x=>!x.hidden)||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);if(!busy)location.reload();else toast('有新版本，關掉畫面後會自動更新')}}catch(e){}}
+  if(m&&m[1]!==BUILD){const busy=[...document.querySelectorAll('.scrim')].some(x=>!x.hidden)||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);if(!busy)location.reload();else if(!updWait){updWait=setInterval(()=>{const b=[...document.querySelectorAll('.scrim')].some(x=>!x.hidden)||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||outbox.length&&syncing;if(!b)location.reload()},3000)}}}catch(e){}}
+let updWait=0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});setTimeout(checkUpdate,4000);
 }
 </script>

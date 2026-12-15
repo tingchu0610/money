@@ -179,9 +179,16 @@ async function load(token, id) {
   const j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
   const m = { id, dirty: new Set() };
   tabs.forEach((t, i) => { m[t] = ((j.valueRanges[i] || {}).values || []).map(r => { const a = r.slice(0, WIDTH[t]); while (a.length < WIDTH[t]) a.push(''); return a; }); m[t + '#'] = m[t].length; });
+  m.txIds = m[TX].map(r => str(r[0]).trim()).join('|').replace(/\|+$/, '');
   return m;
 }
 
+/** 寫回前再看一次紀錄分頁有沒有被別台裝置改過（比對 id 欄），有的話重新讀、重新套用 */
+async function txChanged(token, m) {
+  const j = await g(token, SHEETS + m.id + '/values/' + encodeURIComponent(rng(TX, 'A2', 'A')) + '?valueRenderOption=UNFORMATTED_VALUE');
+  const now = (j.values || []).map(r => str(r[0]).trim()).join('|').replace(/\|+$/, '');
+  return now !== m.txIds;
+}
 async function save(token, m) {
   if (!m.dirty.size) return;
   const data = [], clear = [];
@@ -598,11 +605,15 @@ async function api(env, body, origin) {
     return { ok: true, tag: t.tag, ownerEmail: t.ownerEmail, member: t.people.some(p => p.sub === u.sub), open: t.people.filter(p => !p.sub).map(p => p.name), taken: t.people.filter(p => p.sub).map(p => p.name) };
   }
   if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
-    const m = await load(token, u.sheet);
-    const tripOpsBy = {};
-    for (const op of Array.isArray(body.ops) ? body.ops : []) {
-      if (op && op.trip) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op); else applyOp(m, op);
+    const ops = Array.isArray(body.ops) ? body.ops : [], mine = ops.filter(op => op && !op.trip);
+    let m;
+    for (let k = 0; k < 3; k++) {   // 另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
+      m = await load(token, u.sheet);
+      for (const op of mine) applyOp(m, op);
+      if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
     }
+    const tripOpsBy = {};
+    for (const op of ops) if (op && op.trip) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op);
     for (const [id, ops] of Object.entries(tripOpsBy)) if ((u.trips || []).includes(id)) await tripOps(env, u, id, ops);
     let extra = {};
     if (a === 'tripShare') await tripShare(env, u, token, m, body);
