@@ -323,20 +323,45 @@ function applyOp(m, op) {
 }
 
 /* ---------- 自動記帳（iPhone 捷徑） ---------- */
-function parseAmount(v) {
-  if (typeof v === 'number') return v;
-  const s = str(v).replace(/,/g, '');
-  const mm = s.match(/(?:NT\$|TWD|\$|新台幣|台幣|金額[:：]?)\s*(\d+(?:\.\d+)?)/i) || s.match(/(\d+(?:\.\d+)?)\s*元/) || s.match(/(\d+(?:\.\d+)?)/);
-  return mm ? Number(mm[1]) : 0;
+/* 從通知或 Apple Pay 讀金額和幣別：先找幣別記號或「消費／金額」後面的數字，避開日期、時間和卡號 */
+const CUR_WORDS = [['TWD', /NT\$|TWD|新台幣|台幣|新臺幣|臺幣/i], ['JPY', /JPY|日圓|日幣|日元|円|¥|￥/i], ['USD', /US\$|USD|美元|美金/i], ['EUR', /EUR|歐元|€/i],
+  ['GBP', /GBP|英鎊|£/i], ['HKD', /HK\$|HKD|港幣/i], ['KRW', /KRW|韓元|韓圜|₩/i], ['CNY', /CNY|RMB|人民幣/i], ['SGD', /SGD|S\$|新加坡幣/i],
+  ['THB', /THB|泰銖|฿/i], ['AUD', /AUD|A\$|澳幣/i], ['CAD', /CAD|C\$|加幣/i]];
+function parseMoney(v) {
+  if (typeof v === 'number') return { amt: v, cur: '' };
+  let s = str(v).replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  s = s.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  s = s.replace(/\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}|\d{1,2}\/\d{1,2}(?!\d)|\d{1,2}:\d{2}(?::\d{2})?/g, ' ');           // 日期、時間
+  s = s.replace(/(?:末四碼|末4碼|卡號末?|尾號|後四碼|\*{2,}|[xX]{2,})[^\d]{0,4}\d{4}/g, ' ');                          // 卡號
+  const num = '(\\d+(?:\\.\\d+)?)';
+  const m = s.match(new RegExp('(?:NT\\$|US\\$|HK\\$|S\\$|A\\$|C\\$|TWD|JPY|USD|EUR|GBP|HKD|KRW|CNY|RMB|SGD|THB|AUD|CAD|新台幣|新臺幣|台幣|臺幣|日圓|日幣|美元|美金|歐元|英鎊|港幣|人民幣|¥|￥|€|£|₩|฿|\\$)\\s*' + num, 'i'))
+    || s.match(new RegExp(num + '\\s*(?:元|圓|円|日圓|日幣|美元|美金|歐元|港幣|人民幣|韓元|泰銖|TWD|JPY|USD|EUR|HKD|KRW|CNY)', 'i'))
+    || s.match(new RegExp('(?:消費|金額|刷卡|扣款|支付|付款)[^\\d]{0,8}' + num))
+    || s.match(new RegExp(num));
+  if (!m) return { amt: 0, cur: '' };
+  const around = s.slice(Math.max(0, m.index - 6), m.index + m[0].length + 6);
+  const hit = CUR_WORDS.find(([, re]) => re.test(around));
+  return { amt: Number(m[1]), cur: hit ? hit[0] : '' };
 }
-function quickAdd(m, p) {
+function parseAmount(v) { return parseMoney(v).amt; }
+/** 卡片的識別：Apple Pay 的卡名，或通知裡的末四碼 */
+function cardKey(card, text) {
+  const c = str(card).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (c) return 'card:' + c;
+  const m = str(text).match(/(?:末四碼|末4碼|卡號末?|尾號|後四碼|\*{2,}|[xX]{2,})[^\d]{0,4}(\d{4})/);
+  return m ? 'last4:' + m[1] : '';
+}
+function quickAdd(m, p, u) {
   const text = str(p.text), card = str(p.card);
-  const amt = parseAmount(p.amount !== undefined && p.amount !== '' ? p.amount : text);
+  const money = parseMoney(p.amount !== undefined && p.amount !== '' ? p.amount : text);
+  let amt = money.amt;
   if (!(amt > 0)) return { ok: false, error: 'no_amount', message: '沒有找到金額，這筆沒有記' };
   const accounts = listAccounts(m), hay = (card + ' ' + text).toLowerCase();
   const hit = l => l.some(k => k && k.length >= 2 && hay.includes(k.toLowerCase()));
   const pick = l => { if (!l.length) return ''; const c = l.filter(a => a.group === '信用卡'); return (/信用卡|刷卡|card/i.test(hay) && c.length ? c[0] : l[0]).name; };
-  const acc = pick(accounts.filter(a => hit(a.keys.split(/[,，、\s]+/)))) || pick(accounts.filter(a => hit([a.name])));
+  // 先看學過的卡（你之前在 App 裡幫這張卡選過帳戶），再用關鍵字
+  const key = cardKey(card, text), learned = u && u.cardMap && key ? u.cardMap[key] : '';
+  const acc = (learned && accounts.some(a => a.name === learned) ? learned : '') || pick(accounts.filter(a => hit(a.keys.split(/[,，、\s]+/)))) || pick(accounts.filter(a => hit([a.name])));
   let merchant = str(p.merchant).trim();
   if (!merchant && text) {
     const mm = text.match(/(?:特店|商店|店家|商戶|消費地點|消費商店)(?:名稱)?[:：\s]*([^\s,，。\n]{2,30})/) || text.match(/於([^\d\s,，。\n][^\s,，。\n]{1,20}?)(?:消費|刷卡)/);
@@ -359,7 +384,14 @@ function quickAdd(m, p) {
   }
   const maybe = all.some(t => same(t) && now - t.ts < 6 * 3600000);
   const cur = (accounts.find(a => a.name === acc) || {}).currency || 'TWD', rates = listRates(m);
-  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)), ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
+  // 海外消費：通知是外幣（例如 ¥1,200），換成帳戶的幣別記，原本的金額留在備註
+  let fx = '';
+  if (money.cur && money.cur !== cur && rates[money.cur]) {
+    fx = '（' + money.cur + ' ' + money.amt + '）';
+    amt = Math.round(money.amt * rates[money.cur] / (cur === 'TWD' ? 1 : (rates[cur] || 1)) * 100) / 100;
+  }
+  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)) + fx, ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
+  if (u && key) { u.pend = u.pend || {}; u.pend[tx.id] = key; const ks = Object.keys(u.pend); for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete u.pend[k]; u.dirtyUser = true; }
   applyOp(m, { op: 'upsert', tx });
   return { ok: true, added: { amount: amt, account: acc || '（未辨識）', category: cat, note: tx.note },
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
@@ -616,6 +648,11 @@ async function api(env, body, origin) {
   }
   if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
     const ops = Array.isArray(body.ops) ? body.ops : [], mine = ops.filter(op => op && !op.trip);
+    let learnt = false;
+    for (const op of mine) if (op.op === 'upsert' && op.tx && u.pend && u.pend[op.tx.id] && str(op.tx.acc).trim()) {
+      u.cardMap = u.cardMap || {}; u.cardMap[u.pend[op.tx.id]] = str(op.tx.acc).trim(); if (op.tx.review === false || !op.tx.review) delete u.pend[op.tx.id]; learnt = true;
+    }
+    if (learnt) await putJ(env, 'u:' + u.sub, u);
     let m;
     for (let k = 0; k < 3; k++) {   // 另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
       m = await load(token, u.sheet);
@@ -650,10 +687,11 @@ async function quick(env, qt, body) {
   let m, res;
   for (let k = 0; k < 3; k++) {   // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
     m = await load(token, u.sheet);
-    res = quickAdd(m, body);
+    res = quickAdd(m, body, u);
     if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
   }
   await save(token, m);
+  if (u.dirtyUser) { delete u.dirtyUser; await putJ(env, 'u:' + u.sub, u); }
   return res;
 }
 
