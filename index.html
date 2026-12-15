@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v26">
+<meta name="build" content="ledger-v27">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -147,6 +147,9 @@ if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 .trip{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;background:var(--card);font-size:14px;min-height:44px;margin-bottom:8px}
 .trip b{font-weight:700}.trip .btn{height:34px;padding:0 12px;font-size:14px}
 .tsp{display:flex;align-items:center;gap:8px;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:10px 14px;margin:0;font-size:13px;color:var(--mute);text-align:left}.tsp span:nth-child(2){margin-left:auto;font-weight:700}.tsp .pos{color:var(--grow)}.tsp .neg{color:var(--acc)}.tsp i{font-style:normal}
+.shl{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px dashed var(--line);background:none;border-radius:14px;padding:10px 12px;margin:0 0 10px;color:var(--ink)}
+.shl.on{border-style:solid;background:var(--card)}.shl>span:nth-child(2){display:grid;gap:1px;flex:1;min-width:0}.shl b{font-size:15px}.shl small{font-size:12px;color:var(--mute)}.shl i{font-style:normal;color:var(--mute)}
+.shp{margin-top:-4px}.shrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.shrow .btn{height:42px;width:100%;margin:0;display:grid;place-items:center;text-decoration:none;color:var(--ink);font-size:15px}.shrow .btn.pri{color:var(--accInk)}.pp .jd{position:absolute;top:-4px;right:2px;width:20px;height:20px;border-radius:50%;background:var(--grow);color:#fff;font:700 11px/20px var(--hf);font-style:normal;text-align:center}
 .spppl{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 12px;margin-bottom:4px}
 .pp{flex:none;position:relative;display:grid;justify-items:center;gap:4px;width:56px;border:0;background:none;padding:0;color:var(--ink)}
 .pp small{font-size:12px;max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -541,6 +544,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <span class="lbl">一起的人</span>
     <div class="spppl" id="spMem"></div>
     <form class="tripf" id="spAddM" hidden style="margin:2px 0 10px"><input class="fld" id="spNewM" placeholder="名字，例如 媽媽" maxlength="12" aria-label="旅伴名字"><button class="btn pri" style="flex:none">加入</button></form>
+    <div id="spShare"></div>
     <div id="spSum"></div>
     <button type="button" class="btn pri" id="spAddBtn" style="width:100%">＋ 記一筆共同花費</button>
     <form id="spForm" class="spf spcard" novalidate hidden>
@@ -557,6 +561,13 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     </form>
     <div id="spList"></div>
     <p class="hint" style="margin-top:14px">這裡分開算大家一起花的錢，不會算進你自己的帳。你自己刷卡付的錢，照平常記在帳裡就好。</p>
+  </div>
+</div>
+<div class="scrim" id="joinScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="jnT">
+    <div class="grab"></div>
+    <div class="hd"><button type="button" id="jnClose">取消</button><b id="jnT">加入旅行</b><span class="hsp"></span></div>
+    <div id="jnBody"><p class="hint">讀取邀請…</p></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -686,7 +697,7 @@ async function sync(){
     let j;
     if(outbox.length){const sent=outbox.slice();j=await api({action:'batch',ops:sent});outbox=outbox.slice(sent.length);LS.set('outbox',outbox)}
     else j=await api({action:'list'});
-    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||server.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';
+    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||server.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);lastErr='';
   }catch(e){lastErr=e.message||'無法連線';if(e.code==='no_sheet'&&cfg.g){cfg.sheet='';LS.set('cfg',cfg)}}
   syncing=false;rebuild();
   if(outbox.length&&!lastErr)setTimeout(sync,300);
@@ -723,7 +734,9 @@ let delRule=null;
 function drawRules(){$('ruleList').innerHTML=rules.length?rules.map(r=>`<div class="acr"><span class="an"><span class="ci" style="background:${col(r.kind==='xfer'?'轉帳':r.cat)}">${svgI(r.kind==='xfer'?'swap':catIcon(r.cat))}</span><span>${esc(r.note||(r.kind==='xfer'?'轉帳':r.cat))} <b class="num">${esc(fxAmt(r.amt,curOf(r.acc)))}</b><br><small style="color:var(--mute)">每月 ${r.day} 號 · ${esc(r.acc)}${r.kind==='xfer'?' → '+esc(r.to):''}${r.paused?' · 已暫停':''}</small></span></span><button type="button" data-rp="${esc(r.id)}">${r.paused?'恢復':'暫停'}</button><button type="button" data-rd="${esc(r.id)}" class="${delRule===r.id?'arm':''}">${delRule===r.id?'再按一次刪除':'刪除'}</button></div>`).join(''):'<p class="empty" style="padding:8px">還沒有固定收支</p>'}
 $('ruleList').addEventListener('click',e=>{const p=e.target.closest('[data-rp]');if(p){const r=rules.find(x=>x.id===p.dataset.rp);if(r){queue({op:'rule',rule:{...r,paused:!r.paused}});drawRules()}return}
   const d=e.target.closest('[data-rd]');if(!d)return;if(delRule!==d.dataset.rd){delRule=d.dataset.rd;drawRules();return}delRule=null;queue({op:'ruleDelete',id:d.dataset.rd});drawRules();toast('已刪除固定收支，過去記下的紀錄會保留')});
-function queue(op){outbox.push(op);LS.set('outbox',outbox);rebuild();sync()}
+const tripBy=tag=>(server.trips||[]).find(t=>t.tag===tag);
+function routeOp(o){if(o.trip)return o;let t=null;if(o.op==='split')t=tripBy(o.s.tag);else if(o.op==='members')t=tripBy(o.tag);else if(o.op==='splitDelete'){const x=splits.find(x=>x.id===o.id);t=x&&x.trip?{id:x.trip}:null}return t?{...o,trip:t.id}:o}
+function queue(op){op=routeOp(op);outbox.push(op);LS.set('outbox',outbox);rebuild();sync()}
 function status(){
   const d=$('dot');d.className='dot'+(!cfg||lastErr?' off':outbox.length||syncing?' pend':'');
   const t=server.at?new Date(server.at):null;
@@ -801,14 +814,14 @@ function splitCalc(tag){const items=splits.filter(x=>x.tag===tag),ppl=spPeople(t
   const cr=Object.entries(net).filter(e=>e[1]>0.5).sort((a,c)=>c[1]-a[1]).map(e=>[...e]),db=Object.entries(net).filter(e=>e[1]<-0.5).sort((a,c)=>a[1]-c[1]).map(e=>[...e]),pay=[];
   let i=0,j=0;while(i<db.length&&j<cr.length){const v=Math.min(-db[i][1],cr[j][1]);pay.push({from:db[i][0],to:cr[j][0],amt:Math.round(v)});db[i][1]+=v;cr[j][1]-=v;if(db[i][1]>-0.5)i++;if(cr[j][1]<0.5)j++}
   return {items,b,net,total,pay}}
-function openSplit(tag){spTag=tag;spCustom=false;spAmong=null;spDel=null;$('spForm').hidden=true;$('spAddM').hidden=(members[tag]||[]).length>0;$('spPayer').innerHTML='';$('spT').textContent='分帳 #'+tag;$('spDate').value=todayStr();$('spItem').value='';$('spAmt').value='';
+function openSplit(tag){spTag=tag;spShareOpen=false;spStopArm=false;spCustom=false;spAmong=null;spDel=null;$('spForm').hidden=true;$('spAddM').hidden=(members[tag]||[]).length>0;$('spPayer').innerHTML='';$('spT').textContent='分帳 #'+tag;$('spDate').value=todayStr();$('spItem').value='';$('spAmt').value='';
   $('spCur').innerHTML=Object.keys(rates).filter(c=>CURS.includes(c)).map(c=>`<option value="${c}">${c} ${CURNAME[c]||''}</option>`).join('');$('spCur').value='TWD';
   drawSplit();$('splitScrim').hidden=false;document.body.style.overflow='hidden'}
 function closeSplit(){$('splitScrim').hidden=true;document.body.style.overflow='';render()}
 const avc=n=>n===ME?'var(--ink)':ACOL[[...n].reduce((h,c)=>(h*31+c.codePointAt(0))>>>0,7)%ACOL.length];
 const av=(n,c='')=>`<span class="av ${c}" style="background:${avc(n)}">${esc([...n][0]||'?')}</span>`;
-function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTag);if(!spAmong)spAmong=[...ppl];spAmong=spAmong.filter(p=>ppl.includes(p));
-  $('spMem').innerHTML=ppl.map(p=>`<div class="pp">${av(p)}<small>${esc(p)}</small>${p===ME?'':`<button type="button" class="rm" data-rmm="${esc(p)}" aria-label="移除 ${esc(p)}">✕</button>`}</div>`).join('')+
+function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTag),st=tripBy(spTag),jn=new Set(st?st.people.filter(p=>p.joined).map(p=>p.name):[]);drawShare();if(!spAmong)spAmong=[...ppl];spAmong=spAmong.filter(p=>ppl.includes(p));
+  $('spMem').innerHTML=ppl.map(p=>`<div class="pp">${av(p)}<small>${esc(p)}</small>${jn.has(p)?'<i class="jd" title="已用自己的帳號加入">✓</i>':p===ME?'':`<button type="button" class="rm" data-rmm="${esc(p)}" aria-label="移除 ${esc(p)}">✕</button>`}</div>`).join('')+
     `<button type="button" class="pp" id="spPlus" aria-expanded="${!$('spAddM').hidden}"><span class="av plus">＋</span><small>加入</small></button>`;
   if(!ppl.includes($('spPayer').value)){$('spPayer').innerHTML=ppl.map(p=>`<option>${esc(p)}</option>`).join('');$('spPayer').value=ME}
   else $('spPayer').innerHTML=ppl.map(p=>`<option${p===$('spPayer').value?' selected':''}>${esc(p)}</option>`).join('');
@@ -826,13 +839,36 @@ function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTa
     <details><summary>每個人付了多少、該負擔多少</summary>${ppl.map(p=>{const o=c.b[p]||{paid:0,share:0,sent:0,recv:0},n=c.net[p]||0;return `<div class="spp">${av(p,'sm')}<span>${esc(p)}<small>付了 ${money(o.paid)} · 該負擔 ${money(o.share)}${o.sent||o.recv?` · 已還 ${money(o.sent)} · 已收 ${money(o.recv)}`:''}</small></span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'應收 '+money(n):n<-0.5?'應付 '+money(-n):'平衡'}</span></div>`}).join('')}</details></div>`;
   $('spAddBtn').hidden=!$('spForm').hidden||ppl.length<2;
   $('spList').innerHTML=c.items.length?'<span class="lbl" style="margin-top:14px">紀錄</span>'+[...c.items].sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0)).map(x=>`<div class="spit"><span>${x.kind==='settle'?`${esc(x.payer)} 還 ${esc(x.among[0])}`:esc(x.item||'共同花費')}<small>${mdStr(new Date(x.date+'T00:00:00'))} · ${x.kind==='settle'?'還款':esc(x.payer)+' 付 · '+(x.shares?'自訂分配':'分給 '+((x.among&&x.among.length)||ppl.length)+' 人')}</small></span><span style="text-align:right"><b class="num">${esc(fxAmt(x.amt,x.cur||'TWD'))}</b>${x.cur&&x.cur!=='TWD'?`<small>≈ ${money(spTwd(x))}</small>`:''}</span><button type="button" data-spdel="${esc(x.id)}" class="${spDel===x.id?'arm':''}">${spDel===x.id?'確定刪除':'刪除'}</button></div>`).join(''):''}
+let spShareOpen=false,spStopArm=false;
+function drawShare(){const box=$('spShare');const t=tripBy(spTag);
+  if(!gReady||!(cfg&&cfg.g)){box.innerHTML=gReady?'<p class="hint" style="margin:-4px 0 10px">用 Google 帳戶登入後，可以邀請旅伴用自己的手機一起記。</p>':'';return}
+  if(!t){box.innerHTML=`<button type="button" class="shl" id="shOpen"><span>🔗</span><span><b>邀請旅伴用自己的手機一起記</b><small>大家各自記，所有人的帳自動同步，一筆只要記一次</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${spShareOpen?`<div class="spcard shp"><p class="hint" style="margin:0 0 8px">會在你的雲端硬碟建立一份「Maneki Neko 分帳・${esc(spTag)}」，旅伴打開邀請連結、用自己的 Google 帳戶登入就能加入。他們只看得到這趟旅行的分帳，看不到你的個人帳。</p><label class="lbl" for="shName" style="margin:0 0 4px">旅伴看到的你叫什麼</label><form id="shForm" class="tripf" style="margin:0"><input class="fld" id="shName" maxlength="12" value="${esc((LS.get('myName','')||(cfg.email||'').split('@')[0]).slice(0,12))}"><button class="btn pri" style="flex:none">建立邀請連結</button></form></div>`:''}`;return}
+  const joined=t.people.filter(p=>p.joined).map(p=>p.name);
+  box.innerHTML=`<button type="button" class="shl on" id="shOpen"><span>🔗</span><span><b>共享中${t.owner?'':'（'+esc(t.ownerEmail)+' 發起）'}</b><small>${joined.length?esc(joined.join('、'))+' 已加入':'還沒有旅伴加入，把邀請連結傳給他們'}</small></span><i>${spShareOpen?'⌃':'›'}</i></button>${t.broken?`<p class="hint" style="color:var(--acc)">暫時讀不到共享分帳（${esc(t.broken)}）</p>`:''}${spShareOpen?`<div class="spcard shp">
+    <p class="hint" style="margin:0 0 8px">你在這趟旅行叫「${esc(t.me)}」。把邀請連結傳給還沒加入的旅伴，他們打開後用自己的 Google 帳戶登入、選自己的名字就加入了。</p>
+    <div class="shrow"><button type="button" class="btn pri" id="shSend">傳邀請連結</button><a class="btn" href="${esc(t.sheetUrl)}" target="_blank" rel="noopener">打開分帳表</a></div>
+    <button type="button" class="lnk" id="shStop" style="margin-top:10px;color:${spStopArm?'var(--acc)':'var(--mute)'};font-size:13px">${t.owner?(spStopArm?'再按一次：停止共享（分帳搬回你自己的帳，旅伴就看不到了）':'停止共享'):(spStopArm?'再按一次：退出這趟旅行（你記的紀錄會留著）':'退出這趟旅行')}</button></div>`:''}`}
+$('spShare').addEventListener('click',async e=>{const t=tripBy(spTag);
+  if(e.target.closest('#shOpen')){spShareOpen=!spShareOpen;spStopArm=false;drawShare();return}
+  if(e.target.closest('#shSend')){const url=location.origin+location.pathname+'#join='+t.invite,text='一起用 Maneki Neko 記 #'+t.tag+' 的分帳：';
+    if(navigator.share){try{await navigator.share({title:'Maneki Neko 旅伴分帳',text,url})}catch(err){}}else{try{await navigator.clipboard.writeText(text+url);toast('已複製邀請連結')}catch(err){prompt('複製這個邀請連結',url)}}return}
+  if(e.target.closest('#shStop')){if(!spStopArm){spStopArm=true;drawShare();return}spStopArm=false;await tripCall({action:'tripLeave',trip:t.id},t.owner?'已停止共享，分帳搬回你自己的帳':'已退出 #'+t.tag)}});
+$('spShare').addEventListener('submit',async e=>{e.preventDefault();const name=$('shName').value.trim().replace(/[,，、#\s]+/g,'');if(!name||name===ME){toast('請輸入你的名字');return}
+  if((members[spTag]||[]).includes(name)){toast('旅伴裡已經有「'+name+'」，換一個名字');return}
+  LS.set('myName',name);const b=e.target.querySelector('button');b.disabled=true;b.textContent='建立中…';
+  if(await tripCall({action:'tripShare',tag:spTag,name},'已開始共享，把邀請連結傳給旅伴')){spShareOpen=true;drawShare()}b.disabled=false;b.textContent='建立邀請連結'});
+// 共享旅行的動作要等伺服器回覆，先把還沒上傳的紀錄一起送出
+async function tripCall(body,ok){if(syncing){await new Promise(r=>setTimeout(r,600))}
+  try{const sent=outbox.slice();const j=await api({...body,ops:sent});if(body.action==='batch'){}outbox=outbox.slice(sent.length);LS.set('outbox',outbox);
+    server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||server.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:j.splits||[],members:j.members||{},backup:j.backup||server.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);rebuild();toast(ok);return j}
+  catch(e){toast('沒有成功：'+e.message);return null}}
 $('spPayerC').addEventListener('click',e=>{const b=e.target.closest('[data-py]');if(!b)return;$('spPayer').value=b.dataset.py;drawSplit()});
 $('spAddBtn').onclick=()=>{$('spForm').hidden=false;drawSplit();$('spItem').focus()};
 $('spCancel').onclick=()=>{$('spForm').hidden=true;drawSplit()};
 $('spClose').onclick=closeSplit;$('splitScrim').addEventListener('click',e=>{if(e.target===$('splitScrim'))closeSplit()});
 $('spAddM').addEventListener('submit',e=>{e.preventDefault();const n=$('spNewM').value.trim().replace(/[,，、\s]+/g,'');if(!n)return;const l=members[spTag]||[];if(n===ME||l.includes(n)){toast('已經有「'+n+'」了');return}
   queue({op:'members',tag:spTag,names:[...l,n]});spAmong=[...(spAmong||[]),n];$('spNewM').value='';toast('加入了「'+n+'」')});
-$('spMem').addEventListener('click',e=>{if(e.target.closest('#spPlus')){$('spAddM').hidden=!$('spAddM').hidden;drawSplit();if(!$('spAddM').hidden)$('spNewM').focus();return}const b=e.target.closest('[data-rmm]');if(!b)return;const n=b.dataset.rmm;
+$('spMem').addEventListener('click',e=>{if(e.target.closest('.jd'))return;if(e.target.closest('#spPlus')){$('spAddM').hidden=!$('spAddM').hidden;drawSplit();if(!$('spAddM').hidden)$('spNewM').focus();return}const b=e.target.closest('[data-rmm]');if(!b)return;const n=b.dataset.rmm;
   if(splits.some(x=>x.tag===spTag&&(x.payer===n||(x.among||[]).includes(n)||(x.shares&&n in x.shares)))){toast('「'+n+'」已經有分帳紀錄，先刪掉相關紀錄才能移除');return}
   queue({op:'members',tag:spTag,names:(members[spTag]||[]).filter(x=>x!==n)})});
 $('spAmong').addEventListener('click',e=>{const b=e.target.closest('[data-am]');if(!b)return;const p=b.dataset.am;spAmong=spAmong.includes(p)?spAmong.filter(x=>x!==p):[...spAmong,p];drawSplit()});
@@ -855,7 +891,7 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
   $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${spLine(o.tag)}${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
 function spLine(tag){if(!splits.some(x=>x.tag===tag))return '';const c=splitCalc(tag),n=c.net[ME]||0,k=c.pay.filter(x=>x.from===ME||x.to===ME);
   return `<button type="button" class="tsp" data-tsplit="${esc(tag)}"><span>旅伴分帳</span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'大家要還你 '+money(n):n<-0.5?'你要還 '+k.map(x=>esc(x.to)).join('、')+' '+money(-n):'已結清'}</span><i>›</i></button>`}
-function moveSplits(from,to){const ops=[];for(const x of splits)if(x.tag===from)ops.push(to?{op:'split',s:{...x,tag:to}}:{op:'splitDelete',id:x.id});
+function moveSplits(from,to){if(tripBy(from))return;const ops=[];for(const x of splits)if(x.tag===from)ops.push(to?{op:'split',s:{...x,tag:to}}:{op:'splitDelete',id:x.id});
   if(members[from]){if(to)ops.push({op:'members',tag:to,names:members[from]});ops.push({op:'members',tag:from,names:[]})}
   if(ops.length){outbox.push(...ops);LS.set('outbox',outbox);rebuild();sync()}}
 function retag(from,to){const re=new RegExp('\\s*#'+from.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[\\s#])','g');const ops=[];
@@ -866,9 +902,9 @@ $('tagList').addEventListener('click',e=>{const t=e.target;
   const m=t.closest('[data-tmore]');if(m){tagOpen=tagOpen===m.dataset.tmore?null:m.dataset.tmore;tagDel=null;drawTags();return}
   if(t.closest('[data-tend]')){toast('#'+trip.tag+' 結束了，之後的紀錄不會再自動加標籤');trip=null;LS.set('trip',null);tagOpen=null;render();return}
   const st=t.closest('[data-tstart]');if(st){const prev=trip&&trip.tag;tripAdd(st.dataset.tstart);trip={tag:st.dataset.tstart,since:todayStr()};LS.set('trip',trip);tagOpen=null;toast((prev?'#'+prev+' 結束，':'')+'#'+trip.tag+' 進行中');render();return}
-  const rn=t.closest('[data-tren]');if(rn){const from=rn.dataset.tren,to=(prompt('新的名稱',from)||'').trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!to||to===from)return;
+  const rn=t.closest('[data-tren]');if(rn&&tripBy(rn.dataset.tren)){toast('共享中的旅行不能改名，先在旅伴分帳裡停止共享');return}if(rn){const from=rn.dataset.tren,to=(prompt('新的名稱',from)||'').trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!to||to===from)return;
     const n=retag(from,to);moveSplits(from,to);trips=trips.map(x=>x.tag===from?{...x,tag:to}:x);LS.set('trips',trips);if(trip&&trip.tag===from){trip.tag=to;LS.set('trip',trip)}tagOpen=to;toast('#'+from+' 改名為 #'+to+(n?'，'+n+' 筆紀錄一起改好':''));render();return}
-  const dl=t.closest('[data-tdel]');if(dl){const g=dl.dataset.tdel;if(tagDel!==g){tagDel=g;drawTags();return}
+  const dl=t.closest('[data-tdel]');if(dl&&tripBy(dl.dataset.tdel)){toast('共享中的旅行不能刪除，先在旅伴分帳裡'+(tripBy(dl.dataset.tdel).owner?'停止共享':'退出'));return}if(dl){const g=dl.dataset.tdel;if(tagDel!==g){tagDel=g;drawTags();return}
     const n=retag(g,'');moveSplits(g,'');trips=trips.filter(x=>x.tag!==g);LS.set('trips',trips);if(trip&&trip.tag===g){trip=null;LS.set('trip',null)}tagOpen=null;tagDel=null;toast('已刪除 #'+g+(n?'，'+n+' 筆紀錄拿掉了這個標籤（紀錄本身還在）':''));render()}});
 $('tripF').addEventListener('submit',e=>{e.preventDefault();const g=$('tripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;const prev=trip&&trip.tag!==g?trip.tag:null;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);$('tripIn').value='';toast((prev?'#'+prev+' 結束，':'')+'開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
 function drawTrends(){$('trWrap').hidden=!F('trends');$('nwWrap').hidden=!F('trends');if(!F('trends'))return;
@@ -923,7 +959,8 @@ function render(){
     if(showCal){drawCal();if(fday)l=l.filter(t=>t.date===fday)}
     if(fcat){const pre=fcat.m?fcat.y+'-'+pad(fcat.m):fcat.y+'-';l=sortTx(tx).filter(t=>t.cat===fcat.cat&&String(t.date||'').startsWith(pre)&&(!ql||[t.acc,t.note,String(t.amt)].join(' ').toLowerCase().includes(ql)))}
     if(ftag){const o=tagStats().find(o=>o.tag===ftag);if(o){const d=dayN(o.first,o.last),top=Object.entries(o.byCat).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=Math.max(1,...top.map(e=>e[1]));
-      $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><div class="k"><span>總共<b>${money(o.out)}</b></span><span>${d} 天<b>${money(o.out/d)}/天</b></span><span>筆數<b>${o.n}</b></span></div><div class="hb">${top.map(([k,v])=>`<div><span>${esc(k)}</span><s><i style="width:${v/mx*100}%;background:${col(k)}"></i></s><b class="num">${money(v)}</b></div>`).join('')}</div></div>`}}
+      $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><div class="k"><span>總共<b>${money(o.out)}</b></span><span>${d} 天<b>${money(o.out/d)}/天</b></span><span>筆數<b>${o.n}</b></span></div><div class="hb">${top.map(([k,v])=>`<div><span>${esc(k)}</span><s><i style="width:${v/mx*100}%;background:${col(k)}"></i></s><b class="num">${money(v)}</b></div>`).join('')}</div></div>`}
+      else $('fCatChip').innerHTML=`<div class="tsum"><h3><span>#${esc(ftag)}</span><button type="button" data-clr aria-label="清除篩選">✕</button></h3><button type="button" class="btn" data-tsplit="${esc(ftag)}" style="width:100%;margin:0 0 10px">旅伴分帳${splits.some(x=>x.tag===ftag)?'（'+splits.filter(x=>x.tag===ftag&&x.kind!=='settle').length+' 筆）':''}</button><p class="hint" style="margin:0">還沒有記帳紀錄。記帳時在備註打 #${esc(ftag)}，${trip&&trip.tag===ftag?'或在旅行進行中直接記帳，':''}就會算進這裡。</p></div>`}
     else $('fCatChip').innerHTML=frev?`<div class="fcat"><span><b>${l.length}</b> 筆待確認 · 點一筆補分類，按「確認」</span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:fcat?`<div class="fcat"><span class="an"><span class="ci" style="background:${col(fcat.cat)}">${svgI(catIcon(fcat.cat))}</span>${esc(fcat.cat)} · ${fcat.m?fcat.y+'年'+fcat.m+'月':fcat.y+'年'} · 共 <b>${money(sums(l).out)}</b></span><button type="button" data-clr aria-label="清除篩選">✕</button></div>`:'';
     if(filt!=='all')l=l.filter(t=>t.kind===filt);
     $('lBody').innerHTML=grouped(l,pend);
@@ -1196,8 +1233,8 @@ addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.led
 async function gDone(j){LS.set('gNonce',null);toG=false;clearTimeout(pollT);$('gWait').hidden=true;
   const keep=cfg&&cfg.g?cfg:{};cfg={g:1,token:j.token,email:j.email,sheet:keep.sheet||'',sheetUrl:keep.sheetUrl||'',quick:keep.quick||''};needLogin=false;LS.set('cfg',cfg);
   try{const me=await api({action:'me'});Object.assign(cfg,{email:me.email,sheet:me.sheet,sheetUrl:me.sheetUrl,quick:me.quick});LS.set('cfg',cfg)}catch(e){}
-  connUI();status();if(cfg.sheet){closeSettings();toast('已用 '+cfg.email+' 登入');sync()}else openSettings()}
-function gUse(j){server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:j.rules||[],splits:j.splits||[],members:j.members||{},backup:j.backup||{},at:Date.now()};LS.set('cache',server);
+  connUI();status();if(cfg.sheet){closeSettings();toast('已用 '+cfg.email+' 登入');sync();if(LS.get('join',null))checkJoin()}else openSettings()}
+function gUse(j){setTimeout(()=>{if(LS.get('join',null))checkJoin()},50);server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:j.rules||[],splits:j.splits||[],members:j.members||{},backup:j.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);
   Object.assign(cfg,{sheet:j.sheet,sheetUrl:j.sheetUrl,quick:j.quick});LS.set('cfg',cfg);lastErr='';rebuild();if(outbox.length)sync()}
 $('gCreate').onclick=async()=>{const b=$('gCreate');b.disabled=true;b.textContent='建立中…';
   try{const j=await api({action:'create'});gUse(j);closeSettings();toast('已在你的雲端硬碟建立「Maneki Neko 記帳」試算表')}catch(e){toast('建立失敗：'+e.message)}b.disabled=false;b.textContent='在我的雲端硬碟建立新的記帳表'};
@@ -1220,7 +1257,7 @@ $('setForm').addEventListener('submit',async e=>{
   if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)){toast('網址要是 https://script.google.com/… 開頭');return}
   if(!key){toast('請輸入密鑰');return}
   const prev=cfg;cfg={url,key};$('cSave').disabled=true;$('cSave').textContent='連線中…';
-  try{const j=await api({action:'list'});LS.set('cfg',cfg);server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||{},at:Date.now()};LS.set('cache',server);lastErr='';rebuild();closeSettings();toast('已連接，共 '+server.tx.length+' 筆紀錄');if(outbox.length)sync()}
+  try{const j=await api({action:'list'});LS.set('cfg',cfg);server={tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(server.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(server.members||{}),backup:j.backup||{},trips:Array.isArray(j.trips)?j.trips:[],at:Date.now()};LS.set('cache',server);lastErr='';rebuild();closeSettings();toast('已連接，共 '+server.tx.length+' 筆紀錄');if(outbox.length)sync()}
   catch(err){cfg=prev;const m=String(err.message||err);toast(/load failed|failed to fetch|networkerror|unexpected token|json/i.test(m)?'連線失敗：Apps Script 沒有回應。請確認部署時「誰可以存取」是「所有人」':'連線失敗：'+m)}
   $('cSave').disabled=false;$('cSave').textContent='連線並儲存';
 });
@@ -1370,10 +1407,36 @@ $('catList').addEventListener('click',e=>{
   if(cats.filter(c=>c.kind===ck).length<=1){toast('至少要留一個分類');delCat=null;drawCatMgr();return}
   delCat=null;queue({op:'categoryDelete',name:n,kind:ck});toast('已刪除「'+n+'」')});
 
+// ---------- 加入共享旅行：#join=<邀請碼> ----------
+{const m=location.hash.match(/^#join=([A-Za-z0-9_-]{8,32})$/);if(m){LS.set('join',m[1]);history.replaceState(null,'',location.pathname+location.search)}}
+let jnPick='';
+async function checkJoin(){const code=LS.get('join',null);if(!code)return;
+  $('joinScrim').hidden=false;document.body.style.overflow='hidden';
+  if(!gReady){$('jnBody').innerHTML='<p class="hint">這個 App 還沒開啟 Google 登入，沒辦法加入共享旅行。</p>';return}
+  if(!(cfg&&cfg.g&&cfg.sheet)){$('jnBody').innerHTML=`<p>有人邀請你一起記旅行的分帳。</p><p class="hint">先用你自己的 Google 帳戶登入 Maneki Neko${cfg&&!cfg.g?'（共享旅行需要 Google 登入）':''}，登入好會自動回到這裡。</p><button type="button" class="btn pri" id="jnLogin" style="width:100%">用 Google 登入</button>`;return}
+  try{const j=await api({action:'tripPeek',code});
+    if(j.member){LS.set('join',null);closeJoin();await sync();if(tripBy(j.tag))openSplit(j.tag);return}
+    $('jnT').textContent='加入 #'+j.tag;
+    $('jnBody').innerHTML=`<p>${esc(j.ownerEmail)} 邀請你一起記 <b>#${esc(j.tag)}</b> 的分帳。加入後大家記的都會同步，你自己的個人帳不會被看到。</p>
+      ${j.open.length?`<span class="lbl">你是哪一位？</span><div class="chips spm" id="jnNames">${j.open.map(n=>`<button type="button" class="chip" data-jn="${esc(n)}" aria-pressed="${n===jnPick}">${esc(n)}</button>`).join('')}</div><span class="lbl">都不是的話，輸入你的名字</span>`:'<span class="lbl">你的名字</span>'}
+      <input class="fld" id="jnName" maxlength="12" placeholder="例如 小明" value="${esc(j.open.includes(jnPick)?'':jnPick)}">
+      ${j.taken.length?`<p class="hint">已經加入：${esc(j.taken.join('、'))}</p>`:''}
+      <button type="button" class="btn pri" id="jnGo" style="width:100%;margin-top:10px">加入</button>`}
+  catch(e){$('jnBody').innerHTML=`<p class="hint">${esc(e.message)}</p>`;if(e.code==='bad_invite')LS.set('join',null)}}
+function closeJoin(){$('joinScrim').hidden=true;document.body.style.overflow=''}
+$('jnClose').onclick=()=>{LS.set('join',null);closeJoin()};
+$('jnBody').addEventListener('click',async e=>{
+  if(e.target.closest('#jnLogin')){closeJoin();openSettings();return}
+  const c=e.target.closest('[data-jn]');if(c){jnPick=c.dataset.jn;$('jnName').value='';$('jnNames').querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c));return}
+  if(e.target.closest('#jnGo')){const name=($('jnName').value.trim()||jnPick).replace(/[,，、#\s]+/g,'');if(!name){toast('選你的名字，或輸入一個');return}
+    const b=$('jnGo');b.disabled=true;b.textContent='加入中…';const j=await tripCall({action:'tripJoin',code:LS.get('join',''),name},'已加入');
+    if(j){LS.set('join',null);LS.set('myName',name);closeJoin();if(j.joined){toast('已加入 #'+j.joined+'，你在這趟叫「'+name+'」');openSplit(j.joined)}}else{b.disabled=false;b.textContent='加入'}}});
+$('jnBody').addEventListener('input',e=>{if(e.target.id==='jnName'&&e.target.value){jnPick='';$('jnNames')&&$('jnNames').querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed','false'))}});
+
 // ---------- start ----------
 setView(location.hash.slice(1)||'home');
 rebuild();
-if(!cfg)openSettings();else sync();
+if(LS.get("join",null)){checkJoin();if(cfg)sync()}else if(!cfg)openSettings();else sync();
 addEventListener('online',sync);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));

@@ -21,6 +21,7 @@ iPhone / 瀏覽器（PWA）
 
 ### 設計重點
 - **資料不經手開發者**：只要求 `drive.file`（非敏感範圍），App 只碰得到自己建立、或使用者用 Google Picker 選給它的檔案。Worker 的 KV 只存 Google 帳戶 ID、email、AES-GCM 加密的 refresh token、試算表 ID、備份設定；不存帳目內容。
+- **共享旅行**：發起人把一趟旅行的分帳搬到自己雲端硬碟的另一份表，邀請連結 `#join=<代碼>`。旅伴用自己的 Google 帳戶加入後，伺服器確認成員身分、用發起人的授權讀寫那份表，所以旅伴不需要那份檔案的 drive.file 權限。表裡存真名，回給每個人時把他自己換成「我」，App 端的分帳程式碼不用分兩套。
 - **離線優先**：每個修改都是一個 op（`upsert`、`delete`、`account`、`split`…）先進 outbox，畫面用「伺服器快照＋未送出的 ops」即時算出（`applyOps`），連上網路後批次送出（`action:'batch'`），伺服器回傳新快照。
 - **試算表就是資料庫**：分頁 `紀錄`、`預算`（帳戶）、`分類`、`固定收支`、`匯率`（GOOGLEFINANCE）、`分帳`、`旅伴`。使用者可以直接在試算表裡看、改、手動加列。
 - **衍生資料在前端算**：餘額、信用卡本期／未出帳、貸款本金利息拆分、固定收支補記、統計、分帳結清建議都在 `index.html` 裡計算；固定收支和貸款用確定性的 id（例如 `r_<規則>_<YYYYMM>`），重複執行不會記兩次。
@@ -46,7 +47,7 @@ iPhone / 瀏覽器（PWA）
 |---|---|
 | `POST /auth/exchange` `{code, state}` | 換 Google token，回傳 session |
 | `GET /auth/poll?n=<state>` | PWA 輪詢登入結果（一次性） |
-| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget` |
+| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
 | `POST /quick/<代碼>` `{amount, merchant, card}` 或 `{text}` | iPhone 捷徑自動記帳，記成「待確認」 |
 | Cron `0 19 * * *` | 每月 1 號替開啟備份的使用者複製一份試算表，保留 12 份 |
 

@@ -375,6 +375,171 @@ async function runBackups(env) {
   } while (cursor);
 }
 
+/* ---------- 共享旅行：旅伴用自己的 Google 帳號加入，一起記同一份分帳 ----------
+ * 分帳表建在「發起人」的雲端硬碟（App 建立的檔案，drive.file 讀寫得到）。
+ * 其他旅伴不需要那份檔案的權限：伺服器確認他是成員後，用發起人的授權幫他讀寫。
+ * KV：t:<旅行id> = { id, tag, owner, ownerEmail, sheet, invite, people:[{name, sub?, email?, joined?}] }
+ *     i:<邀請碼> = 旅行id；使用者 u.trips = [旅行id…]
+ * 每個人在 App 裡看到自己是「我」，表裡存的是真名。 */
+const TS = '分帳', TM = '旅伴';
+const T_HEAD = { [TS]: HEAD[SPLIT], [TM]: ['名字', 'Google 帳號', '加入時間'] };
+const ME = '我';
+const cleanName = v => str(v).trim().replace(/[,，、#\s]+/g, '').slice(0, 12);
+const meOf = (t, sub) => (t.people.find(p => p.sub === sub) || {}).name || '';
+function toLocal(x, me) {
+  const f = n => n === me ? ME : n;
+  return { ...x, payer: f(x.payer), among: x.among.map(f), shares: x.shares ? Object.fromEntries(Object.entries(x.shares).map(([k, v]) => [f(k), v])) : null };
+}
+function toSheet(x, me) {
+  const f = n => n === ME ? me : str(n).trim();
+  return { ...x, payer: f(x.payer), among: (x.among || []).map(f), shares: x.shares ? Object.fromEntries(Object.entries(x.shares).map(([k, v]) => [f(k), v])) : null };
+}
+const splitRow = x => { const cur = CUR_RE.test(str(x.cur)) ? str(x.cur) : 'TWD';
+  return [str(x.id), str(x.tag).trim(), dateStr(x.date), str(x.item), num(x.amt), cur, cur === 'TWD' ? 1 : num(x.rate), str(x.payer).trim(),
+    (x.among || []).map(str).join(','), x.shares ? JSON.stringify(x.shares) : '', x.kind === 'settle' ? '還款' : '花費', num(x.ts) || Date.now()]; };
+
+async function ownerToken(env, t) {
+  const o = await getJ(env, 'u:' + t.owner);
+  if (!o) throw new AppError('trip_gone', 410, '發起人已經不在了');
+  return accessToken(env, o);
+}
+async function tripRows(token, t) {
+  const j = await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A2', 'L')) + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING');
+  return (j.values || []).map(r => { const a = r.slice(0, 12); while (a.length < 12) a.push(''); return a; });
+}
+async function writePeople(env, t, token) {
+  token = token || await ownerToken(env, t);
+  const rows = t.people.map(p => [p.name, p.email || '', p.joined ? new Date(p.joined).toISOString().slice(0, 10) : '']);
+  await g(token, SHEETS + t.sheet + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: [rng(TM, 'A2', 'C')] }) });
+  if (rows.length) await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TM, 'A2', 'C' + (rows.length + 1))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: rows }) });
+}
+async function shareRead(token, t, email) {
+  if (!email) return;
+  try { await g(token, DRIVE + '/' + t.sheet + '/permissions?sendNotificationEmail=false', { method: 'POST', body: JSON.stringify({ role: 'reader', type: 'user', emailAddress: email }) }); } catch (e) {}
+}
+/** 一個人看到的這趟旅行：自己是「我」 */
+async function tripView(env, t, sub) {
+  const me = meOf(t, sub);
+  const base = { id: t.id, tag: t.tag, owner: t.owner === sub, ownerEmail: t.ownerEmail, invite: t.invite, me,
+    people: t.people.filter(p => p.name !== me).map(p => ({ name: p.name, email: p.email || '', joined: !!p.sub })),
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/' + t.sheet + '/edit' };
+  try {
+    const rows = await tripRows(await ownerToken(env, t), t);
+    const splits = listSplits({ [SPLIT]: rows }).map(x => ({ ...toLocal(x, me), tag: t.tag, trip: t.id }));
+    return { ...base, splits };
+  } catch (e) { return { ...base, splits: [], broken: e.message || 'error' }; }
+}
+async function myTrips(env, u) {
+  const out = [], keep = [];
+  for (const id of u.trips || []) {
+    const t = await getJ(env, 't:' + id);
+    if (!t || !t.people.some(p => p.sub === u.sub)) continue;
+    keep.push(id); out.push(t);
+  }
+  if (keep.length !== (u.trips || []).length) { u.trips = keep; await putJ(env, 'u:' + u.sub, u); }
+  return Promise.all(out.map(t => tripView(env, t, u.sub)));
+}
+/** 把旅行的分帳和旅伴併進個人快照，App 不用分兩套顯示 */
+async function withTrips(env, u, snap) {
+  const trips = await myTrips(env, u);
+  const tags = new Set(trips.map(t => t.tag));
+  snap.splits = snap.splits.filter(x => !tags.has(x.tag)).concat(...trips.map(t => t.splits));
+  for (const t of trips) { snap.members[t.tag] = t.people.map(p => p.name); delete t.splits; }
+  snap.trips = trips;
+  return snap;
+}
+/** 套用某趟旅行的 ops（split / splitDelete / members） */
+async function tripOps(env, u, id, ops) {
+  const t = await getJ(env, 't:' + id);
+  if (!t) return;
+  const me = meOf(t, u.sub); if (!me) return;
+  const token = await ownerToken(env, t);
+  let rows = null, people = false;
+  for (const op of ops) {
+    if (op.op === 'members') {
+      const want = (op.names || []).map(cleanName).filter(n => n && n !== ME && n !== me);
+      const next = t.people.filter(p => p.sub || want.includes(p.name));
+      for (const n of want) if (!next.some(p => p.name === n)) next.push({ name: n });
+      t.people = next; people = true; continue;
+    }
+    if (!rows) rows = await tripRows(token, t);
+    if (op.op === 'split' && op.s && op.s.id) {
+      const x = toSheet({ ...op.s, tag: t.tag }, me);
+      for (const n of [x.payer, ...x.among]) if (n && !t.people.some(p => p.name === n)) { t.people.push({ name: n }); people = true; }
+      const row = splitRow(x), i = rows.findIndex(r => str(r[0]).trim() === str(x.id));
+      if (i >= 0) { rows[i] = row; await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A' + (i + 2), 'L' + (i + 2))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: [row] }) }); }
+      else { rows.push(row); await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A1', 'L1')) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: [row] }) }); }
+    }
+    if (op.op === 'splitDelete') {
+      const i = rows.findIndex(r => str(r[0]).trim() === str(op.id));
+      if (i >= 0) { rows[i] = rows[i].map(() => ''); await g(token, SHEETS + t.sheet + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: [rng(TS, 'A' + (i + 2), 'L' + (i + 2))] }) }); }
+    }
+  }
+  if (people) { await putJ(env, 't:' + t.id, t); await writePeople(env, t, token); }
+}
+/** 發起：把個人表裡這趟的分帳搬到一份新的共享分帳表 */
+async function tripShare(env, u, token, m, body) {
+  const tag = str(body.tag).trim().replace(/^#/, '');
+  if (!tag) throw new AppError('bad_tag');
+  for (const id of u.trips || []) { const o = await getJ(env, 't:' + id); if (o && o.tag === tag && o.people.some(p => p.sub === u.sub)) throw new AppError('already', 409, '#' + tag + ' 已經在共享了'); }
+  const me = cleanName(body.name) || cleanName(u.email.split('@')[0]) || '發起人';
+  const local = listSplits(m).filter(x => x.tag === tag), names = (listMembers(m)[tag] || []).map(cleanName).filter(n => n && n !== me && n !== ME);
+  const ss = await g(token, SHEETS.slice(0, -1), { method: 'POST', body: JSON.stringify({
+    properties: { title: 'Maneki Neko 分帳・' + tag, locale: 'zh_TW', timeZone: TZ },
+    sheets: Object.keys(T_HEAD).map(x => ({ properties: { title: x, gridProperties: { frozenRowCount: 1 } } })) }) });
+  const t = { id: randTok(9), tag, owner: u.sub, ownerEmail: u.email, sheet: ss.spreadsheetId, invite: randTok(12), created: Date.now(),
+    people: [{ name: me, sub: u.sub, email: u.email, joined: Date.now() }, ...names.map(name => ({ name }))] };
+  const rows = local.map(x => splitRow(toSheet(x, me)));
+  for (const x of local.map(x => toSheet(x, me))) for (const n of [x.payer, ...x.among]) if (n && !t.people.some(p => p.name === n)) t.people.push({ name: n });
+  const data = Object.keys(T_HEAD).map(x => ({ range: rng(x, 'A1', COL(T_HEAD[x].length) + '1'), values: [T_HEAD[x]] }));
+  if (rows.length) data.push({ range: rng(TS, 'A2', 'L' + (rows.length + 1)), values: rows });
+  await g(token, SHEETS + t.sheet + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+  await writePeople(env, t, token);
+  await putJ(env, 't:' + t.id, t); await env.LEDGER.put('i:' + t.invite, t.id);
+  u.trips = [...(u.trips || []), t.id]; await putJ(env, 'u:' + u.sub, u);
+  removeRow(m, SPLIT, r => str(r[1]).trim() === tag); removeRow(m, MEM, r => str(r[0]).trim() === tag);
+}
+async function tripByCode(env, code) {
+  const id = /^[A-Za-z0-9_-]{8,32}$/.test(str(code)) ? await env.LEDGER.get('i:' + code) : null;
+  const t = id ? await getJ(env, 't:' + id) : null;
+  if (!t) throw new AppError('bad_invite', 404, '這個邀請連結已經失效，請發起人重新傳一次');
+  return t;
+}
+async function tripJoin(env, u, m, body) {
+  const t = await tripByCode(env, body.code);
+  if (t.people.some(p => p.sub === u.sub)) return t;
+  const name = cleanName(body.name);
+  if (!name || name === ME) throw new AppError('bad_name', 400, '請輸入你的名字');
+  const p = t.people.find(x => x.name === name);
+  if (p && p.sub) throw new AppError('name_taken', 409, '「' + name + '」已經有人用了，換一個名字');
+  if (p) Object.assign(p, { sub: u.sub, email: u.email, joined: Date.now() }); else t.people.push({ name, sub: u.sub, email: u.email, joined: Date.now() });
+  await putJ(env, 't:' + t.id, t);
+  u.trips = [...(u.trips || []).filter(x => x !== t.id), t.id]; await putJ(env, 'u:' + u.sub, u);
+  const token = await ownerToken(env, t);
+  await writePeople(env, t, token); await shareRead(token, t, u.email);
+  // 加入前自己在同名旅行記的分帳，一起搬進共享表
+  const mine = listSplits(m).filter(x => x.tag === t.tag);
+  if (mine.length) { await tripOps(env, u, t.id, mine.map(s => ({ op: 'split', s }))); removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag); }
+  removeRow(m, MEM, r => str(r[0]).trim() === t.tag);
+  return t;
+}
+/** 成員退出：名字和紀錄留著；發起人停止共享：分帳搬回自己的表，其他人看不到了 */
+async function tripLeave(env, u, m, body) {
+  const t = await getJ(env, 't:' + str(body.trip)); if (!t) return;
+  if (t.owner !== u.sub) {
+    const p = t.people.find(x => x.sub === u.sub); if (p) { delete p.sub; delete p.email; delete p.joined; }
+    await putJ(env, 't:' + t.id, t); try { await writePeople(env, t); } catch (e) {}
+  } else {
+    const me = meOf(t, u.sub), token = await accessToken(env, u);
+    const list = listSplits({ [SPLIT]: await tripRows(token, t) }).map(x => toLocal(x, me));
+    for (const x of list) applyOp(m, { op: 'split', s: { ...x, tag: t.tag } });
+    const others = t.people.map(p => p.name).filter(n => n !== me);
+    applyOp(m, { op: 'members', tag: t.tag, names: others });
+    await env.LEDGER.delete('i:' + t.invite); await env.LEDGER.delete('t:' + t.id);
+  }
+  u.trips = (u.trips || []).filter(x => x !== t.id); await putJ(env, 'u:' + u.sub, u);
+}
+
 /* ---------- API ---------- */
 async function quickUrl(env, u, origin) {
   if (!u.qt) { u.qt = randTok(18); await env.LEDGER.put('q:' + u.qt, u.sub); await putJ(env, 'u:' + u.sub, u); }
@@ -408,13 +573,24 @@ async function api(env, body, origin) {
   }
   if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   await ensureTabs(token, u.sheet, u, env);
-  if (a === 'list') { const m = await load(token, u.sheet); const s = snapshot(m, u); await save(token, m); return s; }
-  if (a === 'batch') {
+  if (a === 'tripPeek') {
+    const t = await tripByCode(env, body.code);
+    return { ok: true, tag: t.tag, ownerEmail: t.ownerEmail, member: t.people.some(p => p.sub === u.sub), open: t.people.filter(p => !p.sub).map(p => p.name), taken: t.people.filter(p => p.sub).map(p => p.name) };
+  }
+  if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
     const m = await load(token, u.sheet);
-    for (const op of body.ops || []) applyOp(m, op);
-    const snap = snapshot(m, u);
+    const tripOpsBy = {};
+    for (const op of Array.isArray(body.ops) ? body.ops : []) {
+      if (op && op.trip) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op); else applyOp(m, op);
+    }
+    for (const [id, ops] of Object.entries(tripOpsBy)) if ((u.trips || []).includes(id)) await tripOps(env, u, id, ops);
+    let extra = {};
+    if (a === 'tripShare') await tripShare(env, u, token, m, body);
+    if (a === 'tripJoin') { const t = await tripJoin(env, u, m, body); extra = { joined: t.tag }; }
+    if (a === 'tripLeave') await tripLeave(env, u, m, body);
+    const snap = await withTrips(env, u, snapshot(m, u));
     await save(token, m);
-    return snap;
+    return { ...snap, ...extra };
   }
   if (a === 'backup') {
     if (body.on) await backupNow(env, u); else { u.backup = { on: false, last: (u.backup && u.backup.last) || '' }; await putJ(env, 'u:' + u.sub, u); }
