@@ -14,23 +14,23 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-15.6';
+const VERSION = '2026-12-16.1';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
-const TABS_V = 3;
+const TABS_V = 4;
 const SESSION_TTL = 400 * 86400;
 
 const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
 const HEAD = {
   [TX]: ['id', '類型', '日期', '金額', '分類', '付款方式／轉出', '轉入', '手續費', '店家／備註', '建立時間', '幣別', '匯率（對台幣）', '轉入金額', '待確認', '對方分攤%'],
   [ACC]: ['帳戶名稱', '每月預算', '類型', '顏色', '圖示', '幣別', '期初餘額', '結帳日', '繳款日', '扣款帳戶', '自動記帳關鍵字', '年利率%', '每月還款', '貸款已記到'],
-  [CAT]: ['分類名稱', '類型', '圖示', '每月預算'],
+  [CAT]: ['分類名稱', '類型', '圖示', '每月預算', '顏色'],
   [RULE]: ['id', '類型', '金額', '分類', '帳戶／轉出', '轉入', '每月幾號', '備註', '已記到', '暫停'],
   [RATE]: ['幣別', '1 單位換台幣', '名稱'],
   [SPLIT]: ['id', '旅行／專案', '日期', '項目', '金額', '幣別', '匯率（對台幣）', '付款人', '分給', '各自金額', '類型', '建立時間'],
   [MEM]: ['旅行／專案', '旅伴']
 };
-const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 4, [RULE]: 10, [RATE]: 2, [SPLIT]: 12, [MEM]: 2 };
+const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 5, [RULE]: 10, [RATE]: 2, [SPLIT]: 12, [MEM]: 2 };
 const COL = n => String.fromCharCode(64 + n);
 const DEFAULT_ACC = [['現金', '', '現金・電子支付', '', '', 'TWD'], ['我的銀行', '', '銀行帳戶', '', '', 'TWD'], ['我的信用卡', '', '信用卡', '', '', 'TWD']];
 const DEFAULT_CAT = [['餐飲', '支出', 'meal'], ['交通', '支出', 'bus'], ['購物', '支出', 'bag'], ['居家', '支出', 'home'], ['娛樂', '支出', 'game'],
@@ -146,8 +146,14 @@ const rng = (tab, a, b) => `'${tab}'!${a}:${b}`;
 
 async function ensureTabs(token, id, u, env) {
   if (u.tabs === TABS_V && u.tabsFor === id) return;
-  const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title))');
+  const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId,gridProperties(columnCount)))');
   const have = new Set((meta.sheets || []).map(s => s.properties.title));
+  // 舊的表欄位不夠（例如「分類」新增了「顏色」欄）：補欄位、更新標題列
+  const narrow = (meta.sheets || []).filter(s => HEAD[s.properties.title] && (s.properties.gridProperties || {}).columnCount < HEAD[s.properties.title].length);
+  if (narrow.length) {
+    await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: narrow.map(s => ({ appendDimension: { sheetId: s.properties.sheetId, dimension: 'COLUMNS', length: HEAD[s.properties.title].length - s.properties.gridProperties.columnCount } })) }) });
+    await g(token, SHEETS + id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: narrow.map(s => ({ range: rng(s.properties.title, 'A1', COL(HEAD[s.properties.title].length) + '1'), values: [HEAD[s.properties.title]] })) }) });
+  }
   const missing = Object.keys(HEAD).filter(t => !have.has(t));
   if (missing.length) {
     await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: missing.map(t => ({ addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } })) }) });
@@ -220,7 +226,7 @@ function listAccounts(m) {
     stmtDay: day(r[7]), dueDay: day(r[8]), payFrom: str(r[9]).trim(), keys: str(r[10]).trim(), rate: Math.max(0, num(r[11])), loanPay: Math.max(0, num(r[12])), loanDone: ym(r[13]) }));
 }
 function listCats(m) {
-  return m[CAT].filter(r => str(r[0]).trim()).map(r => ({ name: str(r[0]).trim(), kind: str(r[1]).trim() === '收入' ? 'in' : 'out', icon: ICON_RE.test(str(r[2]).trim()) ? str(r[2]).trim() : 'tag', budget: Math.max(0, num(r[3])) }));
+  return m[CAT].filter(r => str(r[0]).trim()).map(r => ({ name: str(r[0]).trim(), kind: str(r[1]).trim() === '收入' ? 'in' : 'out', icon: ICON_RE.test(str(r[2]).trim()) ? str(r[2]).trim() : 'tag', budget: Math.max(0, num(r[3])), color: str(r[4]).trim() !== '' && /^\d$/.test(str(r[4]).trim()) ? Number(str(r[4]).trim()) : null }));
 }
 function listRules(m) {
   return m[RULE].filter(r => str(r[0]).trim()).map(r => ({ id: str(r[0]).trim(), kind: KIND_FROM[str(r[1]).trim()] || 'out', amt: num(r[2]), cat: str(r[3]), acc: str(r[4]),
@@ -282,9 +288,10 @@ function category(m, o) {
   const name = str(o.name).trim(); if (!name) return;
   const k = o.kind === 'in' ? '收入' : '支出';
   let r = m[CAT].find(x => str(x[0]).trim() === name && str(x[1]).trim() === k);
-  if (!r) { r = [name, k, 'tag', '']; m[CAT].push(r); }
+  if (!r) { r = [name, k, 'tag', '', '']; m[CAT].push(r); }
   if (o.icon !== undefined && o.icon !== null) r[2] = ICON_RE.test(str(o.icon)) ? str(o.icon) : 'tag';
   if (o.budget !== undefined && o.budget !== null) r[3] = Math.max(0, Math.round(num(o.budget))) || '';
+  if (o.color !== undefined) r[4] = o.color === null || o.color === '' || !/^\d$/.test(String(o.color)) ? '' : Number(o.color);
   m.dirty.add(CAT);
 }
 function reorder(m, t, order, keyOf) {

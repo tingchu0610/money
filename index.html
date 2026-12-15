@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v55">
+<meta name="build" content="ledger-v56">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -499,7 +499,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
       <span class="lbl">選一個圖案</span>
       <div class="icg" id="ncIcons"></div>
     </form>
-    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序；按「編輯」可以改名稱和圖案，改名時過去的紀錄會一起改。刪除分類時，過去的紀錄會留著原本的分類名稱。</p>
+    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序；按「編輯」可以改名稱、顏色和圖案，改名時過去的紀錄會一起改。刪除分類時，過去的紀錄會留著原本的分類名稱。</p>
     <div id="catList"></div>
   </div>
 </div>
@@ -516,7 +516,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .dh{flex:none;width:32px;height:44px;display:grid;place-items:center;color:var(--mute);font-size:18px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;margin-left:-6px}
 .acr.lift{background:var(--card);box-shadow:0 6px 20px rgba(0,0,0,.12);border-radius:12px;position:relative;z-index:2}
 .delh{margin:4px 4px 8px;color:var(--acc)}
-.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}.crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
+.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}.ccg{display:flex;flex-wrap:wrap;gap:7px;margin:4px 0 14px}.ccg button{width:31px;height:31px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}.ccg button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}.crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
 .grps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.grps button{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px}.grps button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sws{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .sws button{width:100%;aspect-ratio:1;height:auto;border-radius:50%;border:2px solid transparent;padding:0}
@@ -632,7 +632,7 @@ function glyphOf(a){if(a.name===PACC)return 'pair';if(isLoan(a)||(a.group==='投
 function ai(n,small){const a=accInfo(n),cls='ai'+(small?' s':'');
   if(a.img&&IMGRE.test(a.img))return `<img class="${cls}" src="${a.img}" alt="">`;
   return `<span class="${cls}" style="--c:${acColor(a)}"><svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[glyphOf(a)]}</svg></span>`}
-function col(k){const t=THEMES[curTheme]||THEMES.muji;const i=OUT.indexOf(k);if(i>=0)return t.pal[i%t.pal.length];if(INC.includes(k))return t.v.grow;return t.v.mute}
+function col(k){const t=THEMES[curTheme]||THEMES.muji;const cc=cats.find(c=>c.name===k&&c.kind==='out');if(cc&&cc.color!=null&&cc.color!=='')return t.pal[cc.color%t.pal.length];const i=OUT.indexOf(k);if(i>=0)return t.pal[i%t.pal.length];if(INC.includes(k))return t.v.grow;return t.v.mute}
 
 // ---------- storage ----------
 const LS={get(k,d){try{const v=localStorage.getItem('ledger.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('ledger.'+k,JSON.stringify(v))}catch(e){if(k!=='cache'){try{localStorage.removeItem('ledger.cache');localStorage.setItem('ledger.'+k,JSON.stringify(v))}catch(e2){setTimeout(()=>window.toast&&toast('手機的儲存空間滿了，記錄可能沒存好，請連上網路同步'),0)}}}}};
@@ -673,7 +673,7 @@ function applyOps(base,ops){
     else if(o.op==='budget'){const a=find(o.acc);if(a)a.budget=o.amount;else ac.push({name:o.acc,group:'其他',budget:o.amount})}
     else if(o.op==='account'){let a=find(o.name);if(!a){a={name:o.name,group:o.group||'其他',budget:0};ac.push(a)}if(o.group)a.group=o.group;if('color' in o)a.color=o.color;if('opening' in o)a.opening=o.opening;for(const k of ['stmtDay','dueDay','payFrom','keys','rate','loanPay','loanDone'])if(k in o)a[k]=o[k];if(o.currency)a.currency=o.currency;if('img' in o)a.img=o.img}
     else if(o.op==='accountDelete'){const i=ac.findIndex(a=>a.name===o.name);if(i>=0)ac.splice(i,1)}
-    else if(o.op==='category'){let c=cs.find(c=>c.name===o.name&&c.kind===o.kind);if(!c){c={name:o.name,kind:o.kind,icon:'tag'};cs.push(c)}if(o.icon)c.icon=o.icon;if('budget' in o)c.budget=o.budget}
+    else if(o.op==='category'){let c=cs.find(c=>c.name===o.name&&c.kind===o.kind);if(!c){c={name:o.name,kind:o.kind,icon:'tag'};cs.push(c)}if(o.icon)c.icon=o.icon;if('budget' in o)c.budget=o.budget;if('color' in o)c.color=o.color}
     else if(o.op==='categoryDelete'){const i=cs.findIndex(c=>c.name===o.name&&c.kind===o.kind);if(i>=0)cs.splice(i,1)}
     else if(o.op==='accountOrder'){const p=new Map(o.names.map((n,i)=>[n,i]));ac.sort((a,b)=>(p.has(a.name)?p.get(a.name):1e6)-(p.has(b.name)?p.get(b.name):1e6))}
     else if(o.op==='categoryOrder'){const p=new Map(o.keys.map((k,i)=>[k,i]));const key=c=>c.kind+':'+c.name;cs.sort((a,b)=>(p.has(key(a))?p.get(key(a)):1e6)-(p.has(key(b))?p.get(key(b)):1e6))}
@@ -688,7 +688,12 @@ function applyOps(base,ops){
 function rebuild(){const v=applyOps(server,outbox);tx=v.tx;accounts=v.accounts;cats=v.categories;rules=v.rules;splits=v.splits;members=v.members;OUT=cats.filter(c=>c.kind==='out').map(c=>c.name);INC=cats.filter(c=>c.kind==='in').map(c=>c.name);rates={TWD:1,...(server.rates||{})};
   budgets=Object.fromEntries(accounts.filter(a=>a.budget>0).map(a=>[a.name,a.budget]));
   ACC=GROUPS.map(g=>[g,accounts.filter(a=>(GROUPS.includes(a.group)?a.group:'其他')===g).map(a=>a.name)]).filter(g=>g[1].length);
-  ALLACC=ACC.flatMap(g=>g[1]);fillAccSelects();render();status();if(!$('accScrim').hidden)drawAccList();if(!$('catScrim').hidden)drawCatMgr();if(!$('setScrim').hidden)drawRules();if(!$('scrim').hidden)drawCats();if(!$('splitScrim').hidden)drawSplit()}
+  ALLACC=ACC.flatMap(g=>g[1]);fillAccSelects();render();status();if(!$('accScrim').hidden)drawAccList();if(!$('catScrim').hidden)drawCatMgr();if(!$('setScrim').hidden)drawRules();if(!$('scrim').hidden)drawCats();if(!$('splitScrim').hidden)drawSplit();colorMig()}
+// 分類顏色固定下來：伺服器支援「顏色」欄後，把還沒有顏色的分類照現在看到的顏色存起來，之後調順序也不會變
+let colorMigDone=false;function colorMig(){if(colorMigDone||!server||!(server.categories||[]).some(c=>'color' in c))return;colorMigDone=true;const n=(THEMES[curTheme]||THEMES.muji).pal.length;
+  const ops=cats.filter(c=>c.kind==='out').map((c,i)=>c.color==null||c.color===''?{op:'category',name:c.name,kind:'out',color:i%n}:null).filter(Boolean);
+  if(ops.length)setTimeout(()=>{outbox.push(...ops);LS.set('outbox',outbox);rebuild();sync()},0)}
+function freeColor(){const n=(THEMES[curTheme]||THEMES.muji).pal.length,used=new Set(cats.filter(c=>c.kind==='out'&&c.color!=null).map(c=>c.color));for(let i=0;i<n;i++)if(!used.has(i))return i;return cats.filter(c=>c.kind==='out').length%n}
 const pendingIds=()=>new Set(outbox.filter(o=>o.op==='upsert').map(o=>o.tx.id));
 
 const GC=window.LEDGER_CONFIG||{};const gReady=!!(GC.api&&GC.clientId);
@@ -1483,7 +1488,7 @@ function drawCatMgr(){
   $('ncIcons').innerHTML=iconGrid(newIcon);
   const l=cats.filter(c=>c.kind===ck);
   $('catList').innerHTML=l.map(c=>`<div class="acr cr" data-key="${esc(c.name)}">${DH}<span class="an"><span class="ci" style="background:${col(c.name)}">${svgI(catIcon(c.name))}</span>${esc(c.name)}</span><button type="button" data-cedit="${esc(c.name)}">${editCat===c.name?'收起':'編輯'}</button><button type="button" data-cdel="${esc(c.name)}" class="${delCat===c.name?'arm':''}">${delCat===c.name?'再按一次刪除':'刪除'}</button></div>`+
-    (editCat===c.name?`<div class="ace"><form class="crn" data-ren="${esc(c.name)}"><input class="fld" value="${esc(c.name)}" maxlength="12" aria-label="分類名稱"><button class="btn">改名</button></form><span class="lbl">圖案</span><div class="icg" data-for="${esc(c.name)}">${iconGrid(c.icon)}</div></div>`:'')).join('')||'<p class="empty">還沒有分類</p>';
+    (editCat===c.name?`<div class="ace"><form class="crn" data-ren="${esc(c.name)}"><input class="fld" value="${esc(c.name)}" maxlength="12" aria-label="分類名稱"><button class="btn">改名</button></form>${c.kind==='out'?`<span class="lbl">顏色</span><div class="ccg" data-cfor="${esc(c.name)}">${(THEMES[curTheme]||THEMES.muji).pal.map((h,i)=>`<button type="button" data-cc="${i}" style="background:${h}" aria-label="顏色 ${i+1}" aria-pressed="${col(c.name)===h}"></button>`).join('')}</div>`:''}<span class="lbl">圖案</span><div class="icg" data-for="${esc(c.name)}">${iconGrid(c.icon)}</div></div>`:'')).join('')||'<p class="empty">還沒有分類</p>';
 }
 function openCat(){if(!cfg){openSettings();return}ck=kind==='in'?'in':'out';editCat=null;delCat=null;newIcon='tag';drawCatMgr();$('catScrim').hidden=false}
 function closeCat(){$('catScrim').hidden=true;drawCats()}
@@ -1494,8 +1499,8 @@ $('ncIcons').addEventListener('click',e=>{const b=e.target.closest('[data-ic]');
 $('addCat').addEventListener('submit',e=>{e.preventDefault();const n=$('ncName').value.trim().replace(/\s+/g,' ');
   if(!n){toast('請輸入分類名稱');return}if(n==='轉帳'||n==='手續費'){toast('「'+n+'」是保留的名稱');return}
   if(cats.some(c=>c.name===n&&c.kind===ck)){toast('已經有「'+n+'」了');return}
-  queue({op:'category',name:n,kind:ck,icon:newIcon});$('ncName').value='';newIcon='tag';toast('已新增「'+n+'」')});
-function renameCat(from,to,k){const c=cats.find(c=>c.name===from&&c.kind===k)||{},ops=[{op:'category',name:to,kind:k,icon:c.icon||'tag',...(Number(c.budget)>0?{budget:Number(c.budget)}:{})}];
+  queue({op:'category',name:n,kind:ck,icon:newIcon,...(ck==='out'?{color:freeColor()}:{})});$('ncName').value='';newIcon='tag';toast('已新增「'+n+'」')});
+function renameCat(from,to,k){const c=cats.find(c=>c.name===from&&c.kind===k)||{},pl=(THEMES[curTheme]||THEMES.muji).pal,ops=[{op:'category',name:to,kind:k,icon:c.icon||'tag',...(k==='out'?{color:c.color!=null&&c.color!==''?c.color:Math.max(0,pl.indexOf(col(from)))}:{}),...(Number(c.budget)>0?{budget:Number(c.budget)}:{})}];
   for(const t of tx)if(t.cat===from&&t.kind===k)ops.push({op:'upsert',tx:{...t,cat:to}});
   for(const r of rules)if(r.cat===from&&r.kind===k)ops.push({op:'rule',rule:{...r,cat:to}});
   ops.push({op:'categoryOrder',keys:cats.map(x=>x.kind+':'+(x.kind===k&&x.name===from?to:x.name))});
@@ -1507,6 +1512,7 @@ $('catList').addEventListener('submit',e=>{const f=e.target.closest('[data-ren]'
   if(cats.some(c=>c.name===to&&c.kind===ck)){toast('已經有「'+to+'」了');return}
   const n=tx.filter(t=>t.cat===from&&t.kind===ck).length;renameCat(from,to,ck);toast('「'+from+'」改名為「'+to+'」'+(n?'，'+n+' 筆紀錄也一起改好了':''))});
 $('catList').addEventListener('click',e=>{
+  const cb=e.target.closest('[data-cc]');if(cb){const n=cb.closest('[data-cfor]').dataset.cfor;queue({op:'category',name:n,kind:'out',color:+cb.dataset.cc});return}
   const ib=e.target.closest('[data-ic]');if(ib){const n=ib.closest('[data-for]').dataset.for;queue({op:'category',name:n,kind:ck,icon:ib.dataset.ic});return}
   const ed=e.target.closest('[data-cedit]');if(ed){editCat=editCat===ed.dataset.cedit?null:ed.dataset.cedit;delCat=null;drawCatMgr();return}
   const d=e.target.closest('[data-cdel]');if(!d)return;const n=d.dataset.cdel;
