@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v59">
+<meta name="build" content="ledger-v60">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -285,6 +285,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
       <div class="row" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><span>資產</span><b class="num" id="nwA">$0</b></div><div><span>負債（含信用卡未繳）</span><b class="num" id="nwL">$0</b></div></div></div>
     <div class="sec"><h2>帳戶餘額 <button class="lnk" id="mAcc2" type="button">管理帳戶</button></h2><p class="sub">點帳戶可以看它的所有紀錄。餘額不對的話，到「管理帳戶 › 編輯」輸入目前餘額。</p><div id="balBody"></div></div>
   </div>
+  <div class="sec" id="totWrap" hidden><h2>每月總預算 <button class="lnk" id="totEdit" type="button">修改</button></h2><div id="totBody"></div></div>
   <div class="sec" id="cbWrap" hidden><h2>分類預算</h2><p class="sub">每個分類這個月花了多少。</p><div id="cbBody"></div></div>
   <div class="sec" id="budWrap" hidden><h2>帳戶預算 <button class="lnk" id="mAcc" type="button">管理帳戶</button></h2><p class="sub">信用卡算當月刷卡金額；銀行帳戶算從該帳戶付出的支出與轉帳手續費。外幣帳戶依匯率換成台幣計算。</p><div id="bBody"></div></div>
 </section>
@@ -525,6 +526,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .hbud .bt{display:flex;justify-content:space-between;gap:8px;color:var(--heroMute)}.hbud .bt b{color:var(--heroInk);font-weight:700}
 .hbud .bar{display:block;height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:6px;overflow:hidden}.hbud .bar i{display:block;height:100%;border-radius:99px;background:var(--heroInk)}
 .hbud.over .bar i{background:#ffd27a}.hbud .set{color:var(--heroMute);text-decoration:underline;text-underline-offset:3px}
+.tline{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}.tline b{font-weight:700}.tline small{grid-column:1/-1;color:var(--mute);font-size:13px}.tline.bad small,.tline.bad b{color:var(--warn)}.tbtns{display:flex;gap:8px;margin-top:10px}.tbtns .btn{flex:1}
 .crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
 .grps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.grps button{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px}.grps button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sws{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:6px 0 10px}
@@ -943,6 +945,22 @@ $('hBud').onclick=()=>{openSettings();setTimeout(()=>{const f=$('budIn');f.scrol
 async function saveBud(){const v=Math.max(0,Math.round(numv($('budIn').value)||0));LS.set('budget',v);server.prefs={...(server.prefs||{}),budget:v};LS.set('cache',server);render();$('budIn').blur();toast(v?'每月總預算設為 '+money(v):'已取消每月總預算');
   try{const j=await api({action:'prefs',budget:v});if(j&&j.prefs){server.prefs=j.prefs;LS.set('cache',server)}}catch(err){}}
 $('budSave').onclick=saveBud;$('budIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveBud()}});
+function renderTotal(s){const B=budTotal(),out=s.out,C=cats.filter(c=>c.kind==='out').reduce((a,c)=>a+(Number(c.budget)||0),0),A=Object.values(budgets).reduce((a,b)=>a+(Number(b)||0),0);
+  const line=(lbl,v,ok,msg)=>`<div class="tline${ok?'':' bad'}"><span>${lbl}</span><b class="num">${money(v)}</b><small>${msg}</small></div>`;
+  let h='';
+  if(B){const left=B-out,pc=Math.min(100,out/B*100),cls=left<0?'over':pc>=80?'warn':'';
+    h+=`<div class="bd ${cls}" style="border:0;padding-top:0"><div class="pg"><i style="width:${pc}%"></i></div><div class="m num"><span>已花 ${money(out)} / ${money(B)}</span><span class="r">${left>=0?'剩 '+money(left):'超支 '+money(-left)}</span></div></div>`;
+    if(C)h+=line('分類預算加起來',C,C<=B,C<=B?`在總預算內，還有 ${money(B-C)} 留給沒設預算的分類`:`比總預算多 ${money(C-B)}，每個分類都花到上限就會超過總預算`);
+    if(A)h+=line('帳戶預算加起來',A,A<=B,A<=B?'在總預算內':`比總預算多 ${money(A-B)}，每張卡都刷到上限就會超過總預算`);
+    if(C&&A)h+=`<p class="sub" style="margin:8px 0 0">分類和帳戶是同一筆錢的兩種分法（買什麼、用哪張卡），所以各自跟總預算比，不用加在一起。</p>`;
+    if(!C&&!A)h+=`<p class="sub" style="margin:8px 0 0">想更細，可以在下面幫分類或每張卡設上限，這裡會告訴你加起來有沒有超過總預算。</p>`}
+  else{const sug=Math.max(C,A);
+    h+=`<p class="sub" style="margin:0 0 8px">設一個「所有支出加起來」的上限，首頁會顯示還剩多少。</p>`;
+    if(C)h+=line('分類預算加起來',C,true,'');if(A)h+=line('帳戶預算加起來',A,true,'');
+    h+=`<div class="tbtns">${sug?`<button type="button" class="btn pri" data-tsug="${sug}">設為 ${money(sug)}</button>`:''}<button type="button" class="btn${sug?'':' pri'}" id="totSet">${sug?'自己設定':'設定每月總預算'}</button></div>`}
+  $('totBody').innerHTML=h}
+$('totEdit').onclick=()=>$('hBud').onclick();
+$('totBody').addEventListener('click',e=>{const sg=e.target.closest('[data-tsug]');if(sg){$('budIn').value=sg.dataset.tsug;saveBud();return}if(e.target.closest('#totSet'))$('hBud').onclick()});
 function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
   const add=t=>{if(t&&!seen.has(t)){seen.add(t);l.push(t)}};if(trip)add(trip.tag);
   const act=t=>{let d='';for(const x of splits)if(x.tag===t&&x.date>d)d=x.date;const o=st.find(o=>o.tag===t);return o&&o.last>d?o.last:d};
@@ -1058,6 +1076,7 @@ function render(){
     $('sAcc').innerHTML=acc.length?acc.map(([k,v])=>`<div><span class="an">${ai(k,1)}${esc(k)}</span><s><i style="width:${Math.max(0,v/mx*100)}%"></i></s><b class="num">${money(v)}</b></div>`).join(''):'<p class="empty">沒有資料</p>';
   }
   if(view==='budget'){$('balWrap').hidden=bmode!=='bal';$('budWrap').hidden=bmode==='bal';
+    $('totWrap').hidden=bmode==='bal';if(bmode!=='bal')renderTotal(s);
     $('cbWrap').hidden=bmode==='bal'||!F('catBudget');$('budWrap').hidden=bmode==='bal'||!F('accBudget');
     if(bmode==='bal')renderBal();else{const ae=document.activeElement;if(!(ae&&ae.tagName==='INPUT'&&$('v-budget').contains(ae))){if(F('accBudget'))renderBudget(s);if(F('catBudget'))renderCatBudget(s)}}}
 }
