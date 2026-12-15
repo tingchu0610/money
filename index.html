@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v54">
+<meta name="build" content="ledger-v55">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -499,7 +499,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
       <span class="lbl">選一個圖案</span>
       <div class="icg" id="ncIcons"></div>
     </form>
-    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序。刪除分類時，過去的紀錄會留著，分類名稱不變。</p>
+    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序；按「編輯」可以改名稱和圖案，改名時過去的紀錄會一起改。刪除分類時，過去的紀錄會留著原本的分類名稱。</p>
     <div id="catList"></div>
   </div>
 </div>
@@ -516,7 +516,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .dh{flex:none;width:32px;height:44px;display:grid;place-items:center;color:var(--mute);font-size:18px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;margin-left:-6px}
 .acr.lift{background:var(--card);box-shadow:0 6px 20px rgba(0,0,0,.12);border-radius:12px;position:relative;z-index:2}
 .delh{margin:4px 4px 8px;color:var(--acc)}
-.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}
+.ace{padding:4px 4px 14px;border-bottom:1px solid var(--line)}.crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
 .grps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.grps button{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px}.grps button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sws{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:6px 0 10px}
 .sws button{width:100%;aspect-ratio:1;height:auto;border-radius:50%;border:2px solid transparent;padding:0}
@@ -1482,8 +1482,8 @@ function drawCatMgr(){
   document.querySelectorAll('[data-ck]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ck===ck));
   $('ncIcons').innerHTML=iconGrid(newIcon);
   const l=cats.filter(c=>c.kind===ck);
-  $('catList').innerHTML=l.map(c=>`<div class="acr cr" data-key="${esc(c.name)}">${DH}<span class="an"><span class="ci" style="background:${col(c.name)}">${svgI(catIcon(c.name))}</span>${esc(c.name)}</span><button type="button" data-cedit="${esc(c.name)}">${editCat===c.name?'收起':'換圖案'}</button><button type="button" data-cdel="${esc(c.name)}" class="${delCat===c.name?'arm':''}">${delCat===c.name?'再按一次刪除':'刪除'}</button></div>`+
-    (editCat===c.name?`<div class="ace"><div class="icg" data-for="${esc(c.name)}">${iconGrid(c.icon)}</div></div>`:'')).join('')||'<p class="empty">還沒有分類</p>';
+  $('catList').innerHTML=l.map(c=>`<div class="acr cr" data-key="${esc(c.name)}">${DH}<span class="an"><span class="ci" style="background:${col(c.name)}">${svgI(catIcon(c.name))}</span>${esc(c.name)}</span><button type="button" data-cedit="${esc(c.name)}">${editCat===c.name?'收起':'編輯'}</button><button type="button" data-cdel="${esc(c.name)}" class="${delCat===c.name?'arm':''}">${delCat===c.name?'再按一次刪除':'刪除'}</button></div>`+
+    (editCat===c.name?`<div class="ace"><form class="crn" data-ren="${esc(c.name)}"><input class="fld" value="${esc(c.name)}" maxlength="12" aria-label="分類名稱"><button class="btn">改名</button></form><span class="lbl">圖案</span><div class="icg" data-for="${esc(c.name)}">${iconGrid(c.icon)}</div></div>`:'')).join('')||'<p class="empty">還沒有分類</p>';
 }
 function openCat(){if(!cfg){openSettings();return}ck=kind==='in'?'in':'out';editCat=null;delCat=null;newIcon='tag';drawCatMgr();$('catScrim').hidden=false}
 function closeCat(){$('catScrim').hidden=true;drawCats()}
@@ -1495,6 +1495,17 @@ $('addCat').addEventListener('submit',e=>{e.preventDefault();const n=$('ncName')
   if(!n){toast('請輸入分類名稱');return}if(n==='轉帳'||n==='手續費'){toast('「'+n+'」是保留的名稱');return}
   if(cats.some(c=>c.name===n&&c.kind===ck)){toast('已經有「'+n+'」了');return}
   queue({op:'category',name:n,kind:ck,icon:newIcon});$('ncName').value='';newIcon='tag';toast('已新增「'+n+'」')});
+function renameCat(from,to,k){const c=cats.find(c=>c.name===from&&c.kind===k)||{},ops=[{op:'category',name:to,kind:k,icon:c.icon||'tag',...(Number(c.budget)>0?{budget:Number(c.budget)}:{})}];
+  for(const t of tx)if(t.cat===from&&t.kind===k)ops.push({op:'upsert',tx:{...t,cat:to}});
+  for(const r of rules)if(r.cat===from&&r.kind===k)ops.push({op:'rule',rule:{...r,cat:to}});
+  ops.push({op:'categoryOrder',keys:cats.map(x=>x.kind+':'+(x.kind===k&&x.name===from?to:x.name))});
+  ops.push({op:'categoryDelete',name:from,kind:k});
+  if(trCat===from)trCat=to;if(fcat&&fcat.cat===from)fcat={...fcat,cat:to};
+  outbox.push(...ops);LS.set('outbox',outbox);editCat=to;rebuild();sync()}
+$('catList').addEventListener('submit',e=>{const f=e.target.closest('[data-ren]');if(!f)return;e.preventDefault();const from=f.dataset.ren,to=f.querySelector('input').value.trim().replace(/\s+/g,' ');
+  if(!to||to===from)return;if(to==='轉帳'||to==='手續費'){toast('「'+to+'」是保留的名稱');return}
+  if(cats.some(c=>c.name===to&&c.kind===ck)){toast('已經有「'+to+'」了');return}
+  const n=tx.filter(t=>t.cat===from&&t.kind===ck).length;renameCat(from,to,ck);toast('「'+from+'」改名為「'+to+'」'+(n?'，'+n+' 筆紀錄也一起改好了':''))});
 $('catList').addEventListener('click',e=>{
   const ib=e.target.closest('[data-ic]');if(ib){const n=ib.closest('[data-for]').dataset.for;queue({op:'category',name:n,kind:ck,icon:ib.dataset.ic});return}
   const ed=e.target.closest('[data-cedit]');if(ed){editCat=editCat===ed.dataset.cedit?null:ed.dataset.cedit;delCat=null;drawCatMgr();return}
