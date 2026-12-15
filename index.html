@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v31">
+<meta name="build" content="ledger-v32">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -44,12 +44,12 @@ matcha:{n:'抹茶',pal:['#b0613f','#5f7f8f','#c48a8a','#c8a650','#6f9a6f','#8f7f
 sakura:{n:'櫻花',pal:['#c96a6a','#7a8fb0','#d58aa0','#d6ad6a','#7aa59a','#a08ac0','#b08f7a','#8aa57a','#b8adb0'],v:{bg:'#faf5f4',card:'#fffdfc',ink:'#3b2f33',mute:'#9a868b',line:'#efe1e1',hero:'#f5dfe1',heroInk:'#3b2f33',heroMute:'#8f7a80',tile:'rgba(255,255,255,.6)',sel:'#f5dfe1',acc:'#b84a64',accInk:'#fff',deco:'#d9a5ae',grow:'#5f8a6a',warn:'#c08a3a',note:'#f6e9e6',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'"Noto Sans TC",system-ui,sans-serif',hw:'500',nw:'500'}},
 map:{n:'地圖',pal:['#e4572e','#2b7bb9','#d6127e','#e0a100','#1d9a8a','#7d5ba6','#a8551b','#4c8c2b','#8a97a0'],v:{bg:'#fbfbf2',card:'#ffffff',ink:'#13242e',mute:'#5d6c74',line:'#e3e3d6',hero:'#bfe3ee',heroInk:'#13242e',heroMute:'#5d6c74',tile:'rgba(255,255,255,.6)',sel:'#bfe3ee',acc:'#d6127e',accInk:'#fff',deco:'#a8551b',grow:'#2c7a4f',warn:'#b86e00',note:'#fff4d6',bf:'Overpass,"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'Overpass,system-ui,sans-serif',hw:'900',nw:'800'}},
 salt:{n:'海鹽',pal:['#4f7f99','#c0785a','#7a9a8a','#c8a35a','#8a7fa8','#5f8f8a','#a88a6a','#6f8f5a','#a9b2b6'],v:{bg:'#eef3f3',card:'#fbfdfd',ink:'#25343a',mute:'#7c8b90',line:'#d9e3e4',hero:'#d6e6ea',heroInk:'#25343a',heroMute:'#6c7d82',tile:'rgba(255,255,255,.6)',sel:'#d6e6ea',acc:'#2f6f86',accInk:'#fff',deco:'#9bb8bf',grow:'#4f7f6a',warn:'#b8862f',note:'#e2ecee',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'"Noto Sans TC",system-ui,sans-serif',hw:'500',nw:'500'}},
-milk:{n:'奶茶',pal:['#a8694a','#6f8296','#c49a7a','#c8a65e','#7d9a7c','#9a7fa0','#8a6a50','#8a9a6a','#b3a699'],v:{bg:'#f6efe6',card:'#fdf9f4',ink:'#3f342b',mute:'#8f8174',line:'#e9dccd',hero:'#ead8c4',heroInk:'#3f342b',heroMute:'#8a7a6a',tile:'rgba(255,255,255,.55)',sel:'#ead8c4',acc:'#9a6a4a',accInk:'#fff',deco:'#c4a88a',grow:'#6f7f52',warn:'#b8862f',note:'#f0e4d6',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'"Noto Sans TC",system-ui,sans-serif',hw:'500',nw:'500'}},
+neko:{n:'招財',pal:['#9e2118','#d98c5f','#c9a24a','#5f7a6a','#7d8fa6','#c4685a','#8a6a50','#6f8a4f','#bfaea0'],v:{bg:'#fdf6ea',card:'#fffcf6',ink:'#3a2622',mute:'#9a857a',line:'#efe1cf',hero:'#9e2118',heroInk:'#fdf6ea',heroMute:'#ecc3b3',tile:'rgba(253,246,234,.12)',sel:'#f6e2d2',acc:'#9e2118',accInk:'#fdf6ea',deco:'#c95a48',grow:'#5f7a52',warn:'#c08a2a',note:'#f8e7d4',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'Overpass,"Noto Sans TC",system-ui,sans-serif',hw:'700',nw:'800'}},
 night:{n:'夜色',dark:1,pal:['#e4572e','#2b7bb9','#d6127e','#e0a100','#1d9a8a','#7d5ba6','#c0703a','#4c8c2b','#8a97a0'],v:{bg:'#0d1c24',card:'#132a35',ink:'#e4eef2',mute:'#93a6ae',line:'#21404d',hero:'#173b4a',heroInk:'#e4eef2',heroMute:'#93a6ae',tile:'rgba(0,0,0,.22)',sel:'#173b4a',acc:'#d6127e',accInk:'#fff',deco:'#a8551b',grow:'#5cc28a',warn:'#f0a530',note:'#3a2f10',bf:'Overpass,"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'Overpass,system-ui,sans-serif',hw:'900',nw:'800'}}
 };
 window.applyTheme=function(k){const t=THEMES[k]||THEMES.muji,st=document.documentElement.style;for(const a in t.v)st.setProperty('--'+a,t.v[a]);st.colorScheme=t.dark?'dark':'light';const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.v.bg};
 window.curTheme='muji';try{const v=localStorage.getItem('ledger.theme');if(v)curTheme=JSON.parse(v)}catch(e){}
-if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
+if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 </script>
 </head>
 <body>
@@ -57,9 +57,9 @@ if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 
 <style>
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
-.top h1{font:var(--hw) 22px/1.05 var(--hf);margin:0;letter-spacing:.02em;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.top h1{font:var(--hw) 22px/1.05 var(--hf);margin:0;letter-spacing:.02em;display:flex;align-items:center;gap:15px;white-space:nowrap}
 .logo{position:relative;flex:none;width:44px;height:44px}.logo img{width:44px;height:44px;border-radius:12px;display:block;border:1px solid var(--line);box-shadow:0 1px 3px rgba(60,40,20,.08)}
-.wm{display:grid;line-height:.92;font-family:Overpass,var(--hf);font-weight:800;text-transform:uppercase}.wm b{font-weight:800}.wm b:first-child{font-size:15px;letter-spacing:.06em;color:var(--ink)}.wm b:last-child{font-size:23px;letter-spacing:.03em;color:var(--acc);margin-top:1px}
+.wm{display:block;height:32px;width:auto;color:var(--ink);flex:none}
 .dot{position:absolute;right:-3px;bottom:-3px;width:12px;height:12px;border-radius:50%;background:var(--grow);border:2px solid var(--bg)}
 .dot.pend{background:var(--warn)}.dot.off{background:var(--mute)}
 .tr{display:flex;align-items:center;gap:6px}
@@ -70,12 +70,12 @@ if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 .gear{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center}
 .gear svg{width:22px;height:22px}
 .note{background:var(--note);border-radius:12px;padding:10px 14px;margin:0 0 12px;font-size:14px}
-@media(max-width:430px){.top{gap:4px}.top h1{gap:8px}.mon button{width:26px}.mon b{font-size:14px;padding:0}.gear{width:40px;height:40px}}
-@media(max-width:375px){.top h1{gap:6px}.top .logo,.top .logo img{width:38px;height:38px}.wm b:first-child{font-size:13px}.wm b:last-child{font-size:20px}.mon b{font-size:13px}}
-@media(max-width:340px){.mon b{font-size:12px}.top .logo,.top .logo img{width:32px;height:32px}.wm b:first-child{font-size:11px}.wm b:last-child{font-size:17px}.mon button{width:22px}.gear{width:36px;height:36px}}
+@media(max-width:430px){.top{gap:4px}.top h1{gap:12px}.mon button{width:26px}.mon b{font-size:14px;padding:0}.gear{width:40px;height:40px}}
+@media(max-width:375px){.top h1{gap:9px}.top .logo,.top .logo img{width:38px;height:38px}.wm{height:28px}.mon b{font-size:13px}}
+@media(max-width:340px){.mon b{font-size:12px}.top .logo,.top .logo img{width:32px;height:32px}.top h1{gap:7px}.wm{height:24px}.mon button{width:22px}.gear{width:36px;height:36px}}
 </style>
 <header class="top">
-  <h1><span class="logo"><img src="icons/icon-192.png" alt=""><span class="dot off" id="dot" title="同步狀態"></span></span><span class="wm" aria-label="Maneki Neko"><b>MANEKI</b><b>NEKO</b></span></h1>
+  <h1><span class="logo"><img src="icons/icon-192.png" alt=""><span class="dot off" id="dot" title="同步狀態"></span></span><svg class="wm" viewBox="0 0 141.0 65" role="img" aria-label="Maneki Neko"><path fill="currentColor" d="M11.24 24.41 5.22 11.63Q5.16 11.48 5.07 11.26Q4.98 11.04 4.90 10.79Q4.92 11.00 4.92 11.25Q4.93 11.50 4.93 11.67V24.0H0.0V0.0H4.97L10.76 12.77Q10.95 13.14 11.09 13.5Q11.22 13.85 11.34 14.24Q11.48 13.85 11.62 13.48Q11.76 13.11 11.91 12.77L17.86 0.0H22.45V24.0H17.53V11.17Q17.53 10.93 17.55 10.78Q17.46 10.98 17.37 11.21Q17.28 11.43 17.19 11.60ZM28.31 24.0 37.67 0.0H42.37L51.75 24.0H46.38L44.55 19.18H35.48L33.68 24.0ZM37.13 14.63H42.89L40.71 9.03Q40.61 8.77 40.47 8.44Q40.33 8.10 40.21 7.76Q40.09 7.42 40.01 7.14Q39.92 7.42 39.80 7.76Q39.68 8.10 39.54 8.44Q39.41 8.77 39.30 9.03ZM57.61 24.0V0.0H62.14L71.21 13.14Q71.38 13.42 71.70 13.97Q72.03 14.52 72.20 14.93Q72.15 14.57 72.12 13.99Q72.10 13.42 72.10 13.13V0.0H77.00V24.0H72.66L63.41 10.74Q63.22 10.47 62.90 9.90Q62.58 9.34 62.39 8.93Q62.46 9.37 62.47 9.88Q62.48 10.38 62.48 10.74V24.0ZM84.75 24.0V0.0H101.62V4.68H89.69V9.27H96.49V13.95H89.69V19.28H102.32V24.0ZM108.83 24.0V0.0H113.77V11.39L122.79 0.0H128.69L121.59 8.65L130.06 24.0H124.30L118.26 12.80L113.77 18.41V24.0ZM136.06 24.0V0.0H140.99V24.0Z"/><path fill="#9e2118" d="M0.0 65.0V34.0H5.84L17.55 50.98Q17.78 51.33 18.20 52.04Q18.62 52.75 18.84 53.28Q18.77 52.82 18.74 52.07Q18.71 51.33 18.71 50.96V34.0H25.04V65.0H19.44L7.48 47.88Q7.24 47.52 6.83 46.79Q6.42 46.06 6.17 45.53Q6.26 46.11 6.27 46.76Q6.28 47.41 6.28 47.88V65.0ZM27.90 65.0V34.0H49.69V40.04H34.28V45.97H43.07V52.02H34.28V58.91H50.60V65.0ZM51.87 65.0V34.0H58.25V48.72L69.89 34.0H77.51L68.34 45.18L79.28 65.0H71.84L64.05 50.54L58.25 57.78V65.0ZM92.38 65.53Q88.66 65.53 86.04 64.12Q83.43 62.71 81.83 60.38Q80.22 58.04 79.48 55.21Q78.74 52.37 78.74 49.5Q78.74 46.62 79.48 43.78Q80.22 40.95 81.83 38.61Q83.43 36.28 86.04 34.87Q88.66 33.46 92.38 33.46Q96.14 33.46 98.73 34.87Q101.32 36.28 102.93 38.61Q104.53 40.95 105.26 43.78Q105.99 46.62 105.99 49.5Q105.99 52.37 105.26 55.21Q104.53 58.04 102.93 60.38Q101.32 62.71 98.73 64.12Q96.14 65.53 92.38 65.53ZM92.38 59.37Q94.33 59.37 95.67 58.46Q97.00 57.56 97.82 56.06Q98.64 54.57 99.02 52.84Q99.40 51.11 99.40 49.5Q99.40 47.77 99.04 46.02Q98.69 44.27 97.88 42.81Q97.07 41.35 95.72 40.46Q94.37 39.58 92.38 39.58Q90.38 39.58 89.03 40.49Q87.68 41.41 86.86 42.90Q86.04 44.38 85.69 46.13Q85.34 47.88 85.34 49.5Q85.34 51.20 85.70 52.94Q86.07 54.68 86.90 56.14Q87.73 57.60 89.08 58.49Q90.43 59.37 92.38 59.37Z"/></svg></h1>
   <div class="tr">
     <div class="mon" id="monBox"><button id="prev" aria-label="上個月">‹</button><b id="monLbl" class="num"></b><button id="next" aria-label="下個月">›</button></div>
     <button class="gear" id="gear" aria-label="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
