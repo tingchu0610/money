@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v36">
+<meta name="build" content="ledger-v37">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta name="description" content="個人記帳 App：支出、收入、轉帳與手續費、每月預算、月與年圓餅圖。">
@@ -47,7 +47,7 @@ salt:{n:'海鹽',pal:['#4f7f99','#c0785a','#7a9a8a','#c8a35a','#8a7fa8','#5f8f8a
 neko:{n:'招財',pal:['#9e2118','#d98c5f','#c9a24a','#5f7a6a','#7d8fa6','#c4685a','#8a6a50','#6f8a4f','#bfaea0'],v:{bg:'#fdf6ea',card:'#fffcf6',ink:'#3a2622',mute:'#9a857a',line:'#efe1cf',hero:'#9e2118',heroInk:'#fdf6ea',heroMute:'#ecc3b3',tile:'rgba(253,246,234,.12)',sel:'#f6e2d2',acc:'#9e2118',accInk:'#fdf6ea',deco:'#c95a48',grow:'#5f7a52',warn:'#c08a2a',note:'#f8e7d4',bf:'"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'Overpass,"Noto Sans TC",system-ui,sans-serif',hw:'700',nw:'800'}},
 night:{n:'夜色',dark:1,pal:['#e4572e','#2b7bb9','#d6127e','#e0a100','#1d9a8a','#7d5ba6','#c0703a','#4c8c2b','#8a97a0'],v:{bg:'#0d1c24',card:'#132a35',ink:'#e4eef2',mute:'#93a6ae',line:'#21404d',hero:'#173b4a',heroInk:'#e4eef2',heroMute:'#93a6ae',tile:'rgba(0,0,0,.22)',sel:'#173b4a',acc:'#d6127e',accInk:'#fff',deco:'#a8551b',grow:'#5cc28a',warn:'#f0a530',note:'#3a2f10',bf:'Overpass,"Noto Sans TC",system-ui,sans-serif',hf:'"Noto Sans TC",system-ui,sans-serif',nf:'Overpass,system-ui,sans-serif',hw:'900',nw:'800'}}
 };
-window.applyTheme=function(k){const t=THEMES[k]||THEMES.muji,st=document.documentElement.style;for(const a in t.v)st.setProperty('--'+a,t.v[a]);st.colorScheme=t.dark?'dark':'light';const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.v.bg};
+window.applyTheme=function(k){const t=THEMES[k]||THEMES.muji,st=document.documentElement.style;for(const a in t.v)st.setProperty('--'+a,t.v[a]);st.colorScheme=t.dark?'dark':'light';st.setProperty('--logoRed',t.dark?'#E5604C':'#9E2118');const setLogo=()=>document.querySelectorAll('img[data-logo]').forEach(i=>{i.src=t.dark?'icons/icon-dark-192.png':'icons/icon-192.png'});document.readyState==='loading'?document.addEventListener('DOMContentLoaded',setLogo,{once:true}):setLogo();const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.v.bg};
 window.curTheme='muji';try{const v=localStorage.getItem('ledger.theme');if(v)curTheme=JSON.parse(v)}catch(e){}
 if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyTheme(curTheme);
 </script>
@@ -75,7 +75,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 @media(max-width:340px){.mon b{font-size:12px}.top .logo,.top .logo img{width:32px;height:32px}.top h1{gap:7px}.wm{height:26px}.mon button{width:22px}.gear{width:36px;height:36px}}
 </style>
 <header class="top">
-  <h1><span class="logo"><img src="icons/icon-192.png" alt=""><span class="dot off" id="dot" title="同步狀態"></span></span><svg class="wm" viewBox="0.00 0.00 139.00 67.06" role="img" aria-label="Maneki Neko"><path fill="currentColor" d="M0.0 24.0V0.0H4.59L13.57 14.91L22.42 0.0H26.98L27.05 24.0H21.84L21.80 9.6L14.74 21.46H12.24L5.21 9.90V24.0ZM29.26 24.0 39.95 0.0H45.44L56.17 24.0H50.34L48.22 18.85H37.07L34.95 24.0ZM46.47 14.63 42.66 5.45 38.86 14.63ZM58.34 24.0V0.0H62.94L74.87 14.57V0.0H80.36V24.0H75.80L63.83 9.42V24.0ZM85.72 24.0V0.0H103.86V4.45H91.24V9.66H102.38V13.98H91.24V19.54H104.30V24.0ZM108.40 24.0V0.0H113.92V11.21L124.55 0.0H130.72L120.77 10.69L131.30 24.0H124.82L117.14 14.57L113.92 17.93V24.0ZM133.44 24.0V0.0H139.0V24.0Z"/><path fill="#9e2118" d="M0.0 66.5V34.0H6.22L22.37 53.73V34.0H29.80V66.5H23.63L7.42 46.76V66.5ZM35.66 66.5V34.0H60.22V40.03H43.14V47.09H58.22V52.94H43.14V60.46H60.82V66.5ZM64.97 66.5V34.0H72.44V49.18L86.83 34.0H95.19L81.73 48.48L95.98 66.5H87.20L76.80 53.73L72.44 58.28V66.5ZM113.26 67.05Q109.41 67.05 106.13 65.80Q102.86 64.55 100.47 62.27Q98.08 60.0 96.75 56.93Q95.43 53.87 95.43 50.25Q95.43 46.62 96.75 43.56Q98.08 40.5 100.49 38.22Q102.91 35.95 106.16 34.69Q109.41 33.44 113.21 33.44Q117.07 33.44 120.29 34.69Q123.52 35.95 125.91 38.22Q128.30 40.5 129.65 43.54Q130.99 46.58 130.99 50.25Q130.99 53.87 129.65 56.95Q128.30 60.04 125.91 62.29Q123.52 64.55 120.29 65.80Q117.07 67.05 113.26 67.05ZM113.21 60.65Q115.39 60.65 117.23 59.90Q119.06 59.16 120.46 57.77Q121.85 56.37 122.61 54.47Q123.38 52.57 123.38 50.25Q123.38 47.92 122.61 46.02Q121.85 44.12 120.48 42.72Q119.11 41.33 117.25 40.59Q115.39 39.84 113.21 39.84Q111.03 39.84 109.20 40.59Q107.36 41.33 105.97 42.72Q104.58 44.12 103.81 46.02Q103.04 47.92 103.04 50.25Q103.04 52.52 103.81 54.45Q104.58 56.37 105.95 57.77Q107.32 59.16 109.17 59.90Q111.03 60.65 113.21 60.65Z"/></svg></h1>
+  <h1><span class="logo"><img src="icons/icon-192.png" alt="" data-logo><span class="dot off" id="dot" title="同步狀態"></span></span><svg class="wm" viewBox="0.00 0.00 139.00 67.06" role="img" aria-label="Maneki Neko"><path fill="currentColor" d="M0.0 24.0V0.0H4.59L13.57 14.91L22.42 0.0H26.98L27.05 24.0H21.84L21.80 9.6L14.74 21.46H12.24L5.21 9.90V24.0ZM29.26 24.0 39.95 0.0H45.44L56.17 24.0H50.34L48.22 18.85H37.07L34.95 24.0ZM46.47 14.63 42.66 5.45 38.86 14.63ZM58.34 24.0V0.0H62.94L74.87 14.57V0.0H80.36V24.0H75.80L63.83 9.42V24.0ZM85.72 24.0V0.0H103.86V4.45H91.24V9.66H102.38V13.98H91.24V19.54H104.30V24.0ZM108.40 24.0V0.0H113.92V11.21L124.55 0.0H130.72L120.77 10.69L131.30 24.0H124.82L117.14 14.57L113.92 17.93V24.0ZM133.44 24.0V0.0H139.0V24.0Z"/><path style="fill:var(--logoRed,#9E2118)" d="M0.0 66.5V34.0H6.22L22.37 53.73V34.0H29.80V66.5H23.63L7.42 46.76V66.5ZM35.66 66.5V34.0H60.22V40.03H43.14V47.09H58.22V52.94H43.14V60.46H60.82V66.5ZM64.97 66.5V34.0H72.44V49.18L86.83 34.0H95.19L81.73 48.48L95.98 66.5H87.20L76.80 53.73L72.44 58.28V66.5ZM113.26 67.05Q109.41 67.05 106.13 65.80Q102.86 64.55 100.47 62.27Q98.08 60.0 96.75 56.93Q95.43 53.87 95.43 50.25Q95.43 46.62 96.75 43.56Q98.08 40.5 100.49 38.22Q102.91 35.95 106.16 34.69Q109.41 33.44 113.21 33.44Q117.07 33.44 120.29 34.69Q123.52 35.95 125.91 38.22Q128.30 40.5 129.65 43.54Q130.99 46.58 130.99 50.25Q130.99 53.87 129.65 56.95Q128.30 60.04 125.91 62.29Q123.52 64.55 120.29 65.80Q117.07 67.05 113.26 67.05ZM113.21 60.65Q115.39 60.65 117.23 59.90Q119.06 59.16 120.46 57.77Q121.85 56.37 122.61 54.47Q123.38 52.57 123.38 50.25Q123.38 47.92 122.61 46.02Q121.85 44.12 120.48 42.72Q119.11 41.33 117.25 40.59Q115.39 39.84 113.21 39.84Q111.03 39.84 109.20 40.59Q107.36 41.33 105.97 42.72Q104.58 44.12 103.81 46.02Q103.04 47.92 103.04 50.25Q103.04 52.52 103.81 54.45Q104.58 56.37 105.95 57.77Q107.32 59.16 109.17 59.90Q111.03 60.65 113.21 60.65Z"/></svg></h1>
   <div class="tr">
     <div class="mon" id="monBox"><button id="prev" aria-label="上個月">‹</button><b id="monLbl" class="num"></b><button id="next" aria-label="下個月">›</button></div>
     <button class="gear" id="gear" aria-label="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -580,14 +580,14 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 </div>
 <div class="toast" id="toast" hidden></div>
 <div id="lockScr" class="lock" hidden>
-  <img src="icons/icon-192.png" alt="" width="72" height="72">
+  <img src="icons/icon-192.png" alt="" width="72" height="72" data-logo>
   <p id="lockT">輸入密碼解鎖</p>
   <div class="pdots" id="lockDots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <small id="lockMsg" role="status"></small>
   <div class="pad" id="lockPad"></div>
   <button type="button" class="lnk" id="lockForgot" style="color:var(--mute);font-size:13px">忘記密碼</button>
 </div>
-<div id="lockCover" class="lock" hidden aria-hidden="true"><img src="icons/icon-192.png" alt="" width="72" height="72"></div>
+<div id="lockCover" class="lock" hidden aria-hidden="true"><img src="icons/icon-192.png" alt="" width="72" height="72" data-logo></div>
 <div class="scrim" id="pinScrim" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pinT" style="text-align:center">
     <div class="grab"></div>
