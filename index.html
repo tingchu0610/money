@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v52">
+<meta name="build" content="ledger-v53">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -927,17 +927,19 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
 function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
   const add=t=>{if(t&&!seen.has(t)){seen.add(t);l.push(t)}};if(trip)add(trip.tag);
   const act=t=>{let d='';for(const x of splits)if(x.tag===t&&x.date>d)d=x.date;const o=st.find(o=>o.tag===t);return o&&o.last>d?o.last:d};
-  [...new Set([...splits.map(x=>x.tag),...Object.keys(members).filter(t=>(members[t]||[]).length)])].filter(Boolean).sort((a,b)=>act(b).localeCompare(act(a))).forEach(add);
+  const act2=t=>{const a=act(t),tr=trips.find(x=>x.tag===t),s=tr&&tr.since||'';return a>s?a:s};
+  [...new Set([...st.map(o=>o.tag),...trips.map(x=>x.tag),...splits.map(x=>x.tag),...Object.keys(members)])].filter(Boolean).sort((a,b)=>act2(b).localeCompare(act2(a))).forEach(add);
   const top=l.slice(0,2);
   if(!top.length)return `<div class="sec htr"><h2>旅行・分帳</h2><p class="sub" style="margin:0 0 8px">出去玩時開一趟旅行：新紀錄自動算進這趟，也能邀朋友一起記、自動算誰該給誰。</p><form class="tripf" id="hTripF"><input class="fld" id="hTripIn" placeholder="例如 東京" aria-label="旅行名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>`;
   const t0=top[0],o0=st.find(o=>o.tag===t0),lv0=trip&&trip.tag===t0,open=LS.get('tripOpen',false);
   const sum=`<button type="button" class="htrh" id="hTripTg" aria-expanded="${open}"><b>旅行・分帳</b><span>#${esc(t0)}${lv0?'<i class="live">進行中</i>':''} <b class="num">${money(o0?o0.out:0)}</b>${top.length>1?` <small>等 ${top.length} 趟</small>`:''}</span><i class="chev">›</i></button>`;
   if(!open)return `<div class="sec htr">${sum}</div>`;
   return `<div class="sec htr">${sum}<div class="tagl" style="margin-top:10px">${top.map(t=>{const o=st.find(o=>o.tag===t),live=trip&&trip.tag===t;
-    return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(t)}"><span>#${esc(t)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o?o.out:0)}</b><small>${o?o.n+' 筆紀錄':'還沒有紀錄'}${live?' · 新紀錄會自動加上 #'+esc(t):''}</small></button>${live?'<button type="button" class="more" id="tripEnd" style="width:auto;padding:0 14px;font-size:14px">結束</button>':''}</div>${spLine(t)||`<button type="button" class="tsp" data-tsplit="${esc(t)}"><span>旅伴分帳</span><span>加旅伴，一起分錢</span><i>›</i></button>`}</div>`}).join('')}</div><a href="#stats" id="hTripAll" class="htra">看全部旅行與專案 ›</a></div>`}
-$('tripNote').addEventListener('click',e=>{if(e.target.closest('#hTripTg')){LS.set('tripOpen',!LS.get('tripOpen',false));render();return}const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
+    return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(t)}"><span>#${esc(t)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o?o.out:0)}</b><small>${o?mdStr(new Date(o.first+'T00:00:00'))+(o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):'')+' · '+o.n+' 筆':'還沒有紀錄'}${live?' · 新紀錄自動加上 #'+esc(t):''}</small></button>${live?'<button type="button" class="more" id="tripEnd" style="width:auto;padding:0 14px;font-size:14px">結束</button>':`<button type="button" class="more" data-hstart="${esc(t)}" style="width:auto;padding:0 14px;font-size:14px">繼續</button>`}</div>${spLine(t)||`<button type="button" class="tsp" data-tsplit="${esc(t)}"><span>旅伴分帳</span><span>加旅伴，一起分錢</span><i>›</i></button>`}</div>`}).join('')}</div><form class="tripf" id="hTripF" style="margin-top:10px"><input class="fld" id="hTripIn" placeholder="開新的一趟，例如 東京" aria-label="旅行名稱" maxlength="20"><button class="btn" style="flex:none">開始</button></form><a href="#stats" id="hTripAll" class="htra">看全部旅行與專案 ›</a></div>`}
+$('tripNote').addEventListener('click',e=>{if(e.target.closest('#hTripTg')){LS.set('tripOpen',!LS.get('tripOpen',false));render();return}
+  const hs=e.target.closest('[data-hstart]');if(hs){const g=hs.dataset.hstart,prev=trip&&trip.tag;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);toast((prev?'#'+prev+' 結束，':'')+'#'+g+' 進行中，新紀錄會自動加上標籤');render();return}const sb=e.target.closest('[data-tsplit]');if(sb){openSplit(sb.dataset.tsplit);return}
   if(e.target.closest('#hTripAll')){e.preventDefault();location.hash='stats';setTimeout(()=>{const w=$('tagWrap');if(w&&!w.hidden)w.scrollIntoView({behavior:'smooth',block:'start'})},60)}});
-$('tripInvite').addEventListener('submit',e=>{if(e.target.id!=='hTripF')return;e.preventDefault();const g=$('hTripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);toast('開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
+document.addEventListener('submit',e=>{if(e.target.id!=='hTripF')return;e.preventDefault();const g=$('hTripIn').value.trim().replace(/^#/,'').replace(/[\s#]+/g,'');if(!g)return;const prev=trip&&trip.tag!==g?trip.tag:null;tripAdd(g);trip={tag:g,since:todayStr()};LS.set('trip',trip);LS.set('tripOpen',true);toast((prev?'#'+prev+' 結束，':'')+'開始 #'+g+'，之後新增的紀錄會自動加上這個標籤');render()});
 function spLine(tag){if(!splits.some(x=>x.tag===tag))return '';const c=splitCalc(tag),n=c.net[ME]||0,k=c.pay.filter(x=>x.from===ME||x.to===ME);
   return `<button type="button" class="tsp" data-tsplit="${esc(tag)}"><span>旅伴分帳</span><span class="${n>0.5?'pos':n<-0.5?'neg':''}">${n>0.5?'大家要還你 '+money(n):n<-0.5?'你要還 '+k.map(x=>esc(x.to)).join('、')+' '+money(-n):'已結清'}</span><i>›</i></button>`}
 function moveSplits(from,to){if(tripBy(from))return;const ops=[];for(const x of splits)if(x.tag===from)ops.push(to?{op:'split',s:{...x,tag:to}}:{op:'splitDelete',id:x.id});
@@ -989,7 +991,7 @@ function render(){
   {const pn=F('review')?tx.filter(t=>t.review).length:0;$('navBadge').textContent=pn||'';$('navBadge').hidden=!pn;
    if(view==='home')$('revNote').innerHTML=pn?`<button type="button" class="revb" id="revGo"><span class="an"><span class="ci">${svgI('card')}</span><span>有 <b>${pn}</b> 筆自動記帳等你確認</span></span><span style="color:var(--acc)">確認</span></button>`:''}
   if(view==='home'){
-    {const h=homeTrips(),inv=h.includes('hTripF');$('tripNote').innerHTML=inv?'':h;$('tripInvite').innerHTML=inv?h:''}
+    {const h=homeTrips(),inv=!h.includes('hTripTg')&&h.includes('hTripF');$('tripNote').innerHTML=inv?'':h;$('tripInvite').innerHTML=inv?h:''}
     {const bal=balances();const due=ALLACC.map(n=>[n,billInfo(n,bal[n]||0)]).filter(([,b])=>b&&b.billed>0&&b.due&&b.days<=7);
      $('billNote').innerHTML=due.map(([n,b])=>`<button type="button" data-pay="${esc(n)}"><span class="an">${ai(n)}<span>${esc(n)} ${b.days<0?'<b>已逾期</b>':mdStr(b.due)+' 前'}要繳 <b>${esc(fxAmt(b.billed,curOf(n)))}</b></span></span><span style="color:var(--acc)">繳款</span></button>`).join('')}
     $('hOut').textContent=money(s.out);$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
