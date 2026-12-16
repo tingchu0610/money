@@ -66,6 +66,8 @@ h2{font-size:19px;margin:26px 0 10px}code{font:13px ui-monospace,Menlo,monospace
 <tr><td>ENC_KEY</td><td><b>秘密</b>：按下面的按鈕產生一組，複製貼上<div class="gen"><code id="k">—</code><button type="button" id="gen">產生</button><button type="button" id="cp">複製</button></div></td></tr>
 </table></li>
 <li><b>每月備份的排程</b><p>Worker 的「設定 › 觸發條件 › Cron 觸發條件 › 新增」，填 <code>0 19 * * *</code>（每天台北凌晨 3 點檢查，每月 1 號替開啟備份的使用者備份）。</p></li>
+<li><b>股市行情的排程（股票與 ETF 逐檔輸入用）</b><p>同一個地方再新增一個 <code>*/15 * * * *</code>。每 15 分鐘檢查一次，台股收盤後、美元匯率公布後各抓一次當天的資料；沒到時間或已經有資料就什麼都不做。台股和匯率免費，不需要金鑰。</p></li>
+<li><b>（選用）美股行情金鑰</b><p>要讓逐檔輸入支援美股，到 Massive 申請 API 金鑰，在 Worker 的「設定 › 變數和密碼」新增<b>密碼（Secret）</b> <code>MASSIVE_KEY</code>。注意：免費方案只限自己使用；App 開放給其他人用時，必須改用 Massive 的商用方案。沒有設定時，美股只能填手動價。</p></li>
 </ol>
 
 <h2>三、填進網站</h2>

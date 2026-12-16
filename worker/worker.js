@@ -14,7 +14,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.1';
+const VERSION = '2026-12-17.2';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 7;
@@ -22,7 +22,7 @@ const SESSION_TTL = 400 * 86400;
 
 const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
 // 股票與 ETF：每次儲存一個版本；逐檔時另存那一版的完整持股；行情估值另存；舊帳拆分／交割調整另存（都只在私人帳本）
-const FEATURES = ['stock1'];
+const FEATURES = ['stock1', 'stock2'];
 const STK = '股票版本', HOLD = '持股明細', VAL = '估值歷史', SADJ = '股票異動', STOCK_TABS = [STK, HOLD, VAL, SADJ];
 const HEAD = {
   [TX]: ['id', '類型', '日期', '金額', '分類', '付款方式／轉出', '轉入', '手續費', '店家／備註', '建立時間', '幣別', '匯率（對台幣）', '轉入金額', '待確認', '對方分攤%'],
@@ -407,6 +407,193 @@ function stockSave(m, op) {
   op._ok = true; op._twd = mode === 'hold' && status !== '完整' && !twd ? 0 : twd;
 }
 
+/* ---------- 行情（第二階段） ----------
+ * 來源（都在伺服器抓，App 不直接連）：
+ *   台股上市 TWSE OpenAPI STOCK_DAY_ALL、上櫃 TPEx OpenAPI 每日收盤：免費，政府資料開放授權，每天收盤後一次（含開盤價和收盤價）
+ *   美元匯率 中央銀行 新台幣/美元 銀行間收盤匯率：免費，每營業日 16:00 後
+ *   美股 Massive（原 Polygon）grouped daily：要 Worker Secret MASSIVE_KEY；免費方案只限自己用、收盤後資料
+ * KV：px:d:<市場>:<日期> 一天一份（全部代號的開盤、收盤）、px:days:<市場> 有資料的日期、fx:hist 匯率、px:log 最近的抓取紀錄
+ * 每筆價格的「生效時間」用交易所當地的開盤、收盤時間，不是抓到的時間 */
+const PX_TZ = { TW: 'Asia/Taipei', TWO: 'Asia/Taipei', US: 'America/New_York' };
+const PX_T = { TW: ['09:00', '13:30'], TWO: ['09:00', '13:30'], US: ['09:30', '16:00'] };
+const US_EARLY = { '2026-11-27': '13:00', '2026-12-24': '13:00', '2027-11-26': '13:00' };   // 美股提早收盤日（每年要補）
+const PX_KEEP = 500;
+function tzOff(tz, ms) {
+  const v = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName').value;
+  const mm = v.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/); return mm ? (mm[1] === '-' ? -1 : 1) * (Number(mm[2]) * 60 + Number(mm[3] || 0)) : 0;
+}
+/** 某地某日某時刻 → UTC ISO（處理夏令時間） */
+function zonedISO(d, hm, tz) { const g = Date.parse(d + 'T' + hm + ':00Z'); let t = g - tzOff(tz, g) * 60000; t = g - tzOff(tz, t) * 60000; return new Date(t).toISOString(); }
+const EV = new Map();
+const evAt = (mk, d, s) => { const k = mk + d + s; if (!EV.has(k)) EV.set(k, zonedISO(d, s === 'o' ? PX_T[mk][0] : (mk === 'US' && US_EARLY[d]) || PX_T[mk][1], PX_TZ[mk])); return EV.get(k); };
+const fxAtT = d => evAt('FX', d, 'c');
+PX_T.FX = ['16:00', '16:00']; PX_TZ.FX = 'Asia/Taipei';
+const localDate = (tz, ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(new Date(ms));
+const localHM = (tz, ms) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+const isWeekday = (tz, ms) => !['Sat', 'Sun'].includes(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(new Date(ms)));
+/** 一次請求裡共用的行情讀取（同一份只讀一次） */
+function pxCtx(env) {
+  const c = new Map(), get = k => { if (!c.has(k)) c.set(k, getJ(env, k).catch(() => null)); return c.get(k); };
+  return { env, days: async mk => (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [] };
+}
+const pnum = v => { const n = Number(str(v).replace(/,/g, '')); return isFinite(n) && n > 0 ? n : 0; };
+/** 某檔股票在某個時間點的最後一筆價格（只往前找，最多找 12 個交易日） */
+async function priceAt(ctx, id, t) {
+  const [mk, code] = id.split(':'), days = await ctx.days(mk); let n = 0;
+  for (let i = days.length - 1; i >= 0 && n < 12; i--) {
+    const d = days[i]; if (evAt(mk, d, 'o') > t) continue; n++;
+    const f = await ctx.day(mk, d), q = f && f.q && f.q[code]; if (!q) continue;
+    if (q[1] > 0 && evAt(mk, d, 'c') <= t) return { p: q[1], at: evAt(mk, d, 'c'), d, s: 'c', name: q[2] || '' };
+    if (q[0] > 0) return { p: q[0], at: evAt(mk, d, 'o'), d, s: 'o', name: q[2] || '' };
+  }
+  return null;
+}
+async function fxAt(ctx, t) { const h = await ctx.fx(); for (let i = h.length - 1; i >= 0; i--) if (fxAtT(h[i][0]) <= t) return { r: h[i][1], d: h[i][0], at: fxAtT(h[i][0]) }; return null; }
+/** 依某一版股數，算某個時間點的台幣市值。任何一檔沒有價格（或美股沒有匯率）就是「待補」，不拿少一檔的合計當市值 */
+async function valueHold(ctx, list, t) {
+  let sum = 0, miss = [], fx = null, q = [];
+  for (const x of list) {
+    const id = str(x.id).toUpperCase(); if (!SYM_RE.test(id)) { miss.push(id); continue; }
+    const mk = id.split(':')[0], code = id.split(':')[1], sh = str(x.shares).trim();
+    let px = await priceAt(ctx, id, t);
+    const mp = str(x.mp).trim(), mpAt = mp ? zonedISO(dateStr(x.mpDate) || t.slice(0, 10), '00:00', 'Asia/Taipei') : '';
+    if (mp && pnum(mp) && (!px || px.at < mpAt)) px = { p: mp, at: mpAt, s: 'm' };   // 手動價比最後的行情新：用手動價
+    if (!px) { miss.push(code); continue; }
+    let v;
+    if (mk === 'US') { fx = fx || await fxAt(ctx, t); if (!fx) { miss.push('USD'); continue; } v = mulFix(sh, str(px.p), str(fx.r)); }
+    else v = mulFix(sh, str(px.p));
+    if (!isFinite(v)) { miss.push(code); continue; }
+    sum += v; q.push(code + '=' + px.p + (px.s === 'm' ? '手動' : px.s === 'c' ? '收' + px.d.slice(5) : '開' + px.d.slice(5)));
+  }
+  const ok = !miss.length;
+  return { twd: ok ? r2(sum) : null, status: ok ? '完整' : '待補', rate: fx ? fx.r : 0, q: (ok ? '' : '缺 ' + [...new Set(miss)].join('、') + '；') + q.join(' '), miss };
+}
+/** 逐檔的版本：把還沒寫的開盤、收盤估值補進「估值歷史」（每一筆用當時有效的那一版股數） */
+async function stockBackfill(ctx, m) {
+  const st = listStock(m), rows = [], now = new Date().toISOString();
+  for (const pid of new Set(st.v.map(v => v.pid))) {
+    const vs = st.v.filter(v => v.pid === pid);
+    for (let i = 0; i < vs.length && rows.length < 400; i++) {
+      const v = vs[i], hs = st.h[v.id] || []; if (v.mode !== 'hold' || !hs.length) continue;
+      const end = i + 1 < vs.length ? vs[i + 1].at : now;
+      const last = st.val.filter(x => x.hid === v.id).reduce((a, x) => x.at > a ? x.at : a, v.at), from = last.slice(0, 10);
+      const mks = [...new Set(hs.map(x => str(x.id).split(':')[0]))], times = new Set();
+      const prev = d => new Date(Date.parse(d) - 2 * 864e5).toISOString().slice(0, 10);
+      for (const mk of mks) for (const d of await ctx.days(mk)) if (d >= prev(from)) for (const s of ['o', 'c']) { const a = evAt(mk, d, s); if (a > last && a < end && a <= now) times.add(a); }
+      if (mks.includes('US')) for (const [d] of await ctx.fx()) if (d >= prev(from)) { const a = fxAtT(d); if (a > last && a < end && a <= now) times.add(a); }
+      for (const t of [...times].sort().slice(0, 400 - rows.length)) {
+        const r = await valueHold(ctx, hs, t);
+        rows.push([pid, t, v.id, r.twd === null ? '' : r.twd, r.rate || '', r.status, r.q.slice(0, 2000), Date.now()]);
+      }
+    }
+  }
+  return rows;
+}
+/** 搜尋代號或名稱：台股用最近一天的全部清單，美股用 Massive（要金鑰） */
+async function stockSearch(env, raw) {
+  const q = str(raw).trim().toUpperCase().slice(0, 20), ctx = pxCtx(env), out = [];
+  if (!q) return { ok: true, items: [] };
+  for (const mk of ['TW', 'TWO']) {
+    const ds = await ctx.days(mk), d = ds[ds.length - 1], f = d && await ctx.day(mk, d); if (!f) continue;
+    for (const [code, x] of Object.entries(f.q || {})) {
+      const nm = str(x[2]), sc = code === q ? 0 : code.startsWith(q) ? 1 : nm.toUpperCase().includes(q) ? 2 : -1;
+      if (sc >= 0) out.push({ sc, id: mk + ':' + code, mk, code, name: nm, cur: 'TWD', p: x[1] || x[0] || null, d });
+    }
+  }
+  let us = '';
+  if (env.MASSIVE_KEY && /^[A-Z0-9 .\-&]{1,20}$/.test(q)) {
+    try {
+      const r = await fetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v3/reference/tickers?market=stocks&active=true&limit=10&search=' + encodeURIComponent(q) + '&apiKey=' + env.MASSIVE_KEY);
+      if (r.ok) { const j = await r.json(), ds = await ctx.days('US'), d = ds[ds.length - 1], f = d && await ctx.day('US', d);
+        for (const x of j.results || []) { const tk = str(x.ticker).toUpperCase(); if (!SYM_RE.test('US:' + tk)) continue; const p = f && f.q && f.q[tk];
+          out.push({ sc: tk === q ? 0 : tk.startsWith(q) ? 1 : 2, id: 'US:' + tk, mk: 'US', code: tk, name: str(x.name).slice(0, 60), cur: 'USD', p: p ? (p[1] || p[0]) : null, d: p ? d : '' }); } }
+      else us = r.status === 429 ? '美股搜尋太頻繁，請稍後再試' : '美股搜尋暫時不能用';
+    } catch (e) { us = '美股搜尋暫時不能用'; }
+  } else if (!env.MASSIVE_KEY) us = 'off';
+  out.sort((a, b) => a.sc - b.sc || a.code.length - b.code.length || (a.code < b.code ? -1 : 1));
+  return { ok: true, items: out.slice(0, 20).map(({ sc, ...x }) => x), us, twReady: !!(await ctx.days('TW')).length };
+}
+/** 給 App 顯示：幾檔股票現在的價格、匯率和資料日期 */
+async function stockQuotes(env, ids) {
+  const ctx = pxCtx(env), now = new Date().toISOString(), out = {};
+  for (const id of (Array.isArray(ids) ? ids : []).slice(0, 300)) { const k = str(id).toUpperCase(); if (SYM_RE.test(k)) out[k] = await priceAt(ctx, k, now); }
+  return { ok: true, quotes: out, fx: await fxAt(ctx, now), meta: await quoteMeta(env, ctx) };
+}
+async function quoteMeta(env, ctx) {
+  ctx = ctx || pxCtx(env); const last = async mk => { const d = await ctx.days(mk); return d[d.length - 1] || ''; }, fx = await ctx.fx();
+  return { tw: await last('TW'), two: await last('TWO'), us: await last('US'), fx: fx.length ? fx[fx.length - 1][0] : '', usOn: !!env.MASSIVE_KEY };
+}
+/* ---- 排程抓行情（每 15 分鐘檢查一次，到了該抓的時間、還沒有那天的資料才抓） ---- */
+function rocDate(v) {
+  const s = str(v).trim().replace(/[^\d/]/g, '');
+  let m = s.match(/^(\d{2,3})\/?(\d{2})\/?(\d{2})$/); if (m && s.length <= 9 && !/^\d{8}$/.test(s)) return (Number(m[1]) + 1911) + '-' + m[2] + '-' + m[3];
+  m = s.match(/^(\d{4})\/?(\d{2})\/?(\d{2})$/); return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+}
+async function pxStore(env, mk, d, q, src) {
+  await env.LEDGER.put('px:d:' + mk + ':' + d, JSON.stringify({ d, src, got: new Date().toISOString(), q }));
+  const days = (await getJ(env, 'px:days:' + mk)) || []; if (days.includes(d)) return;
+  days.push(d); days.sort(); const drop = days.splice(0, Math.max(0, days.length - PX_KEEP));
+  await env.LEDGER.put('px:days:' + mk, JSON.stringify(days));
+  for (const x of drop) await env.LEDGER.delete('px:d:' + mk + ':' + x);
+}
+async function fetchTw(env, mk) {
+  const url = mk === 'TW' ? (env.TWSE_URL || 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL') : (env.TPEX_URL || 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');
+  const r = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!r.ok) return { mk, ok: false, err: 'HTTP ' + r.status };
+  const arr = await r.json(); if (!Array.isArray(arr) || !arr.length) return { mk, ok: false, err: '沒有資料' };
+  const ks = Object.keys(arr[0]), pick = (...res) => { for (const re of res) { const k = ks.find(k => re.test(k)); if (k) return k; } return ''; };
+  const kD = pick(/^date$/i, /日期/), kC = pick(/^code$/i, /SecuritiesCompanyCode/i, /代號/), kN = pick(/^name$/i, /CompanyName/i, /名稱/),
+    kO = pick(/^OpeningPrice$/i, /^open/i, /開盤/), kCl = pick(/^ClosingPrice$/i, /^close$/i, /^clos/i, /收盤/);
+  if (!kC || !kCl) return { mk, ok: false, err: '欄位不認得：' + ks.slice(0, 8).join(',') };
+  const cnt = {}; for (const x of arr) { const d = rocDate(x[kD]); if (d) cnt[d] = (cnt[d] || 0) + 1; }
+  const d = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; if (!d) return { mk, ok: false, err: '沒有日期' };
+  const q = {}; for (const x of arr) { const c = str(x[kC]).trim().toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(c) || rocDate(x[kD]) !== d) continue; q[c] = [pnum(x[kO]), pnum(x[kCl]), str(x[kN]).trim().slice(0, 30)]; }
+  if (!Object.keys(q).length) return { mk, ok: false, err: '沒有股票' };
+  if (await env.LEDGER.get('px:d:' + mk + ':' + d)) return { mk, ok: true, d, n: 0, same: true };
+  await pxStore(env, mk, d, q, mk === 'TW' ? 'TWSE' : 'TPEx'); return { mk, ok: true, d, n: Object.keys(q).length };
+}
+async function fetchFx(env) {
+  const r = await fetch(env.CBC_FX_URL || 'https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day', { headers: { Accept: 'application/json' } });
+  if (!r.ok) return { mk: 'FX', ok: false, err: 'HTTP ' + r.status };
+  let j = await r.json(); if (!Array.isArray(j)) j = Object.values(j || {}).find(Array.isArray) || [];
+  const recs = j.map(x => [rocDate(x['日期'] || x.Date || x.date), pnum(x.NTD_USD || x['NTD/USD'])]).filter(x => x[0] && x[1] > 5 && x[1] < 100);
+  if (!recs.length) return { mk: 'FX', ok: false, err: '沒有匯率' };
+  const h = new Map(((await getJ(env, 'fx:hist')) || []).map(x => [x[0], x[1]])); let added = 0;
+  for (const [d, v] of recs) if (!h.has(d)) { h.set(d, v); added++; }
+  if (!added) return { mk: 'FX', ok: true, n: 0, same: true };
+  const all = [...h.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-800);
+  await env.LEDGER.put('fx:hist', JSON.stringify(all)); return { mk: 'FX', ok: true, d: all[all.length - 1][0], n: added };
+}
+async function fetchUs(env, d) {
+  const r = await fetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v2/aggs/grouped/locale/us/market/stocks/' + d + '?adjusted=false&apiKey=' + env.MASSIVE_KEY);
+  if (!r.ok) return { mk: 'US', ok: false, err: 'HTTP ' + r.status, d };
+  const j = await r.json(), q = {};
+  for (const x of j.results || []) { const tk = str(x.T).toUpperCase(); if (SYM_RE.test('US:' + tk)) q[tk] = [pnum(x.o), pnum(x.c)]; }
+  if (!Object.keys(q).length) return { mk: 'US', ok: true, d, n: 0, none: true };
+  await pxStore(env, 'US', d, q, 'Massive'); return { mk: 'US', ok: true, d, n: Object.keys(q).length };
+}
+async function runQuotes(env, nowMs) {
+  nowMs = nowMs || Date.now(); const log = [], T = 'Asia/Taipei', N = 'America/New_York';
+  const safe = async f => { try { return await f(); } catch (e) { let m = str(e && e.message); if (env.MASSIVE_KEY) m = m.split(env.MASSIVE_KEY).join('***'); return { ok: false, err: m.slice(0, 120) }; } };
+  if (isWeekday(T, nowMs) && localHM(T, nowMs) >= '14:00') {
+    const d = localDate(T, nowMs);
+    for (const mk of ['TW', 'TWO']) if (!(await env.LEDGER.get('px:d:' + mk + ':' + d))) { const r = await safe(() => fetchTw(env, mk)); r.mk = mk; if (!r.same) log.push(r); }
+    if (localHM(T, nowMs) >= '16:30') { const h = (await getJ(env, 'fx:hist')) || []; if (!h.length || h[h.length - 1][0] < d) { const r = await safe(() => fetchFx(env)); r.mk = 'FX'; if (!r.same) log.push(r); } }
+  }
+  if (env.MASSIVE_KEY) {
+    // 美股：收盤後抓當天；免費方案當天的資料可能晚一點才有，所以也補最近兩個交易日
+    const cands = []; for (let k = 0; k < 4 && cands.length < 3; k++) { const ms = nowMs - k * 864e5; if (isWeekday(N, ms) && (k > 0 || localHM(N, ms) >= '17:00')) cands.push(localDate(N, ms)); }
+    let calls = 0;
+    for (const d of cands) {
+      if (calls >= 2 || await env.LEDGER.get('px:d:US:' + d) || await env.LEDGER.get('px:none:US:' + d)) continue;
+      const r = await safe(() => fetchUs(env, d)); calls++; r.mk = 'US'; log.push(r);
+      if (r.none && (d < localDate(N, nowMs) || localHM(N, nowMs) >= '23:30')) await env.LEDGER.put('px:none:US:' + d, '1', { expirationTtl: 86400 * 30 });   // 休市日
+    }
+  }
+  if (log.length) { const l = ((await getJ(env, 'px:log')) || []).concat(log.map(x => ({ at: new Date(nowMs).toISOString(), ...x }))).slice(-40); await env.LEDGER.put('px:log', JSON.stringify(l)); }
+  return log;
+}
+
 /* ---------- 寫入 ---------- */
 function upsertRow(m, t, key, row, match) {
   const i = m[t].findIndex(match || (r => str(r[0]).trim() === key));
@@ -515,6 +702,7 @@ function applyOp(m, op) {
     case 'splitDelete': removeRow(m, SPLIT, r => str(r[0]).trim() === str(op.id)); break;
     case 'stockSave': stockSave(m, op); break;
     case 'stockAdjDelete': for (const r of m[SADJ]) if (str(r[0]).trim() === str(op.id) && str(r[8]).trim() !== '更正') { r[8] = '更正'; m.dirty.add(SADJ); } break;   // 更正：保留原列，標成更正
+    case 'valAppend': for (const r of op.rows || []) if (!m[VAL].some(x => str(x[2]).trim() === str(r[2]) && str(x[1]).trim() === str(r[1]))) { m[VAL].push(r); m.dirty.add(VAL); } break;
     case 'stockAdjRename': for (const r of m[SADJ]) if (str(r[4]).trim() === str(op.from).trim() && str(op.to).trim()) { r[4] = str(op.to).trim(); m.dirty.add(SADJ); } break;
     case 'members': {
       const tag = str(op.tag).trim(); if (!tag) break; const list = (op.names || []).map(str).map(x => x.trim()).filter(Boolean);
@@ -924,6 +1112,8 @@ async function api(env, body, origin, ctx) {
   }
   if (a === 'me') return { ok: true, email: u.email, sheet: u.sheet || '', sheetUrl: u.sheet ? 'https://docs.google.com/spreadsheets/d/' + u.sheet + '/edit' : '', quick: u.sheet ? await quickUrl(env, u, origin) : '', backup: u.backup || { on: false, last: '' } };
   if (a === 'quickReset') { if (u.qt) await env.LEDGER.delete('q:' + u.qt); u.qt = ''; return { ok: true, quick: await quickUrl(env, u, origin) }; }
+  if (a === 'stockSearch') return await stockSearch(env, body.q);
+  if (a === 'stockQuotes') return await stockQuotes(env, body.ids);
   const token = await accessToken(env, u);
   if (a === 'token') return { ok: true, access_token: token };
   if (a === 'create' || a === 'use') {
@@ -937,7 +1127,7 @@ async function api(env, body, origin, ctx) {
     catch (e) { u.sheet = keep; u.tabs = 0; await putJ(env, 'u:' + u.sub, u); throw e; }
     u.sheet = id; await putJ(env, 'u:' + u.sub, u);
     const snap = snapshot(m, u);
-    return { ...snap, sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
+    return { ...snap, quotes: await quoteMeta(env).catch(() => null), sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
   }
   if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   await ensureTabs(token, u.sheet, u, env);
@@ -987,6 +1177,11 @@ async function api(env, body, origin, ctx) {
     }
     // 發起人暫停期間在自己的帳刪掉的分帳，記下來，恢復時不會又從共享表冒出來
     const paused = u.paused || {}, delMark = {};
+    // 逐檔儲存：先用伺服器的行情算好那個時間點的市值（App 算的只當預覽）
+    const ctxq = pxCtx(env);
+    for (const op of mine) if (op.op === 'stockSave' && op.v && op.v.mode === 'hold' && Array.isArray(op.v.holdings)) {
+      try { op._val = await valueHold(ctxq, op.v.holdings.filter(x => x && SYM_RE.test(str(x.id).toUpperCase())), str(op.v.at)); } catch (e) { op._val = null; }
+    }
     const apply = m => {
       m.applied = [];
       for (const raw of [...mine, ...fallback]) {
@@ -996,8 +1191,11 @@ async function api(env, body, origin, ctx) {
       }
     };
     // 寫完讀回來確認；另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
-    const { m } = await commit(token, u.sheet, apply);
+    let { m } = await commit(token, u.sheet, apply);
     rejected.push(...(m.rejected || []));
+    // 逐檔的估值歷史：有新的開盤、收盤或匯率就補寫（另外一次寫入，不影響上面的紀錄）
+    try { const vr = await stockBackfill(ctxq, m); if (vr.length) m = (await commit(token, u.sheet, m2 => { m2.applied = []; doOp(m2, { op: 'valAppend', rows: vr }); })).m; }
+    catch (e) { console.log('backfill', e && e.message); }
     for (const [id, set] of Object.entries(delMark)) { u.pausedDel = u.pausedDel || {}; u.pausedDel[id] = [...new Set([...(u.pausedDel[id] || []), ...set])]; uDirty = true; }
     if (uDirty) await putJ(env, 'u:' + u.sub, u);
     for (const [id, tops] of Object.entries(live)) await tripOps(env, u, id, tops.map(({ oid, ...o }) => o));
@@ -1011,7 +1209,7 @@ async function api(env, body, origin, ctx) {
     if (m.warn) extra.warn = m.warn;
     // 這次確實處理完的操作編號：App 只從待傳清單移除這些
     // done：這次處理完的操作（被拒絕的也算處理完，另外放在 rejected 讓 App 告訴使用者）
-    return { ...snap, ...extra, done: ops.map(o => o && o.oid).filter(Boolean), rejected };
+    return { ...snap, ...extra, quotes: await quoteMeta(env, ctxq).catch(() => null), done: ops.map(o => o && o.oid).filter(Boolean), rejected };
   }
   if (a === 'prefs') {   // 每月總預算等小設定，存在使用者記錄（不寫進記帳表）
     const pr = { ...(u.prefs || {}) };
@@ -1051,6 +1249,7 @@ async function quick(env, qt, body) {
   return res;
 }
 
+export { runQuotes, zonedISO, valueHold, pxCtx, stockBackfill, evAt };
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -1081,6 +1280,7 @@ export default {
       return reply({ ok: false, error: 'server', message: '伺服器出錯了，稍後再試' }, 500);
     }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(runBackups(env)); }
+  // 兩個排程：每天 19:00 UTC 備份；每 15 分鐘檢查行情（沒到時間或已經有資料就什麼都不做）
+  async scheduled(event, env, ctx) { ctx.waitUntil(event && event.cron && event.cron !== '0 19 * * *' ? runQuotes(env) : runBackups(env)); }
 };
 

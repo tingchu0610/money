@@ -45,11 +45,18 @@ iPhone / 瀏覽器（PWA）
 |---|---|
 | `POST /auth/exchange` `{code, state}` | 換 Google token，回傳 session |
 | `GET /auth/poll?n=<state>` | PWA 輪詢登入結果（一次性） |
-| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
+| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；股票：`stockSearch {q}`、`stockQuotes {ids}`（`batch` 的 op：`stockSave`、`stockAdjDelete`、`stockAdjRename`）；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
 | `POST /quick/<代碼>` `{amount, merchant, card}` 或 `{text}` | iPhone 捷徑自動記帳，記成「待確認」 |
 | Cron `0 19 * * *` | 每月 1 號替開啟備份的使用者複製一份試算表，保留 12 份 |
+| Cron `*/15 * * * *` | 行情：台股（上市、上櫃）台北時間平日 14:00 後、央行美元匯率 16:30 後、美股（有金鑰才抓）紐約 17:00 後；每天每個市場只存一次，沒到時間或已經有資料就什麼都不做 |
 
-需要的設定：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（secret）、`ENC_KEY`（secret，32 bytes base64）、`APP_ORIGIN`、`REDIRECT_URI`，KV 綁定 `LEDGER`。步驟見 `publish.html`。
+### 股票與 ETF
+
+- 試算表分頁：`股票版本`（每次儲存一列，手填／逐檔／封存）、`持股明細`（逐檔的股數，每一版各自保存）、`估值歷史`（逐檔在每個開盤、收盤、匯率時點的台幣市值，同步時由伺服器補寫）、`股票異動`（拆分、交割調整；更正時標「更正」不刪除）。使用者自己已經有同名分頁時，改用「（Maneki Neko）」結尾的名稱，不碰原本的分頁。
+- 行情存在 KV：`px:d:<TW|TWO|US>:<日期>`（當天全部代號的開盤、收盤）、`px:days:<市場>`、`fx:hist`、`px:log`。生效時間用交易所當地的開盤、收盤時間（美股含夏令時間、提早收盤）。
+- 來源：TWSE OpenAPI `STOCK_DAY_ALL`、TPEx OpenAPI `tpex_mainboard_daily_close_quotes`、中央銀行 `FTDOpenData_Day`（都免費、政府資料開放授權）；美股 Massive grouped daily＋ticker 搜尋（Secret `MASSIVE_KEY`）。網址可以用環境變數 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL`、`MASSIVE_BASE` 換掉。
+
+需要的設定：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（secret）、`ENC_KEY`（secret，32 bytes base64）、`APP_ORIGIN`、`REDIRECT_URI`，KV 綁定 `LEDGER`。美股行情另外要 `MASSIVE_KEY`（secret，選用）。步驟見 `publish.html`。
 
 ## 本機開發
 
