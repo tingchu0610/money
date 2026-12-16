@@ -14,10 +14,10 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-16.4';
+const VERSION = '2026-12-16.5';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
-const TABS_V = 4;
+const TABS_V = 5;
 const SESSION_TTL = 400 * 86400;
 
 const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
@@ -25,12 +25,12 @@ const HEAD = {
   [TX]: ['id', '類型', '日期', '金額', '分類', '付款方式／轉出', '轉入', '手續費', '店家／備註', '建立時間', '幣別', '匯率（對台幣）', '轉入金額', '待確認', '對方分攤%'],
   [ACC]: ['帳戶名稱', '每月預算', '類型', '顏色', '圖示', '幣別', '期初餘額', '結帳日', '繳款日', '扣款帳戶', '自動記帳關鍵字', '年利率%', '每月還款', '貸款已記到'],
   [CAT]: ['分類名稱', '類型', '圖示', '每月預算', '顏色'],
-  [RULE]: ['id', '類型', '金額', '分類', '帳戶／轉出', '轉入', '每月幾號', '備註', '已記到', '暫停'],
+  [RULE]: ['id', '類型', '金額', '分類', '帳戶／轉出', '轉入', '每月幾號', '備註', '已記到', '暫停', '手續費'],
   [RATE]: ['幣別', '1 單位換台幣', '名稱'],
   [SPLIT]: ['id', '旅行／專案', '日期', '項目', '金額', '幣別', '匯率（對台幣）', '付款人', '分給', '各自金額', '類型', '建立時間'],
   [MEM]: ['旅行／專案', '旅伴']
 };
-const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 5, [RULE]: 10, [RATE]: 2, [SPLIT]: 12, [MEM]: 2 };
+const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 5, [RULE]: 11, [RATE]: 2, [SPLIT]: 12, [MEM]: 2 };
 const COL = n => String.fromCharCode(64 + n);
 const DEFAULT_ACC = [['現金', '', '現金・電子支付', '', '', 'TWD'], ['我的銀行', '', '銀行帳戶', '', '', 'TWD'], ['我的信用卡', '', '信用卡', '', '', 'TWD']];
 const DEFAULT_CAT = [['餐飲', '支出', 'meal'], ['交通', '支出', 'bus'], ['購物', '支出', 'bag'], ['居家', '支出', 'home'], ['娛樂', '支出', 'game'],
@@ -172,6 +172,17 @@ async function seed(token, id, tabs) {
   await g(token, SHEETS + id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }) });
 }
 
+/** 連接現有的表之前先只讀表頭：不是 Maneki Neko 的記帳表就停下，不動那份表 */
+async function checkFormat(token, id) {
+  let head = [];
+  try {
+    const j = await g(token, SHEETS + id + '/values/' + encodeURIComponent(rng(TX, 'A1', COL(WIDTH[TX]) + '1')));
+    head = ((j.values || [])[0] || []).map(v => str(v).trim());
+  } catch (e) { if (!/^google_400/.test(e.code || '')) throw e; }   // 400＝沒有「紀錄」分頁
+  const need = HEAD[TX].slice(0, 4);
+  if (!need.every((h, i) => head[i] === h)) throw new AppError('bad_format', 400, '這份表的格式不符，請改選 Maneki Neko 記帳表，或建立新的記帳表');
+}
+
 async function createSheet(token) {
   const ss = await g(token, SHEETS.slice(0, -1), { method: 'POST', body: JSON.stringify({
     properties: { title: 'Maneki Neko 記帳', locale: 'zh_TW', timeZone: TZ },
@@ -181,33 +192,50 @@ async function createSheet(token) {
   return ss.spreadsheetId;
 }
 
-/** 讀整份記帳表（每個分頁從第 2 列開始），回傳每個分頁的資料列 */
-async function load(token, id) {
-  const tabs = Object.keys(HEAD);
+/** 讀幾個分頁（每個分頁從第 2 列開始），每列補齊到固定欄數 */
+async function readTabs(token, id, tabs) {
   const q = tabs.map(t => 'ranges=' + encodeURIComponent(rng(t, 'A2', COL(WIDTH[t])))).join('&');
   const j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
-  const m = { id, dirty: new Set() };
-  tabs.forEach((t, i) => { m[t] = ((j.valueRanges[i] || {}).values || []).map(r => { const a = r.slice(0, WIDTH[t]); while (a.length < WIDTH[t]) a.push(''); return a; }); m[t + '#'] = m[t].length; });
-  m.txIds = m[TX].map(r => str(r[0]).trim()).join('|').replace(/\|+$/, '');
+  const out = {};
+  tabs.forEach((t, i) => { out[t] = ((j.valueRanges[i] || {}).values || []).map(r => { const a = r.slice(0, WIDTH[t]); while (a.length < WIDTH[t]) a.push(''); return a; }); });
+  return out;
+}
+const sigOf = rows => { const a = rows.map(r => JSON.stringify(r)); while (a.length && /^\[(""|,)*\]$/.test(a[a.length - 1])) a.pop(); return a.join('\n'); };
+/** 讀整份記帳表，記下每個分頁讀到時的樣子（寫回前用來比對有沒有被別台裝置改過） */
+async function load(token, id) {
+  const tabs = Object.keys(HEAD), got = await readTabs(token, id, tabs);
+  const m = { id, dirty: new Set(), sig: {} };
+  for (const t of tabs) { m[t] = got[t]; m[t + '#'] = got[t].length; m.sig[t] = sigOf(got[t]); }
   return m;
 }
-
-/** 寫回前再看一次紀錄分頁有沒有被別台裝置改過（比對 id 欄），有的話重新讀、重新套用 */
-async function txChanged(token, m) {
-  const j = await g(token, SHEETS + m.id + '/values/' + encodeURIComponent(rng(TX, 'A2', 'A')) + '?valueRenderOption=UNFORMATTED_VALUE');
-  const now = (j.values || []).map(r => str(r[0]).trim()).join('|').replace(/\|+$/, '');
-  return now !== m.txIds;
+/** 寫回前再讀一次要改的分頁：內容（不只是 id）和剛剛讀到的不一樣，就代表別台裝置或有人手動改過 */
+async function changedSince(token, m) {
+  const tabs = [...m.dirty]; if (!tabs.length) return false;
+  const now = await readTabs(token, m.id, tabs);
+  return tabs.some(t => sigOf(now[t]) !== m.sig[t]);
 }
+/** 一次送出：改過的分頁整段覆寫，多出來的尾列一起寫成空白（同一個請求，不會只做一半） */
 async function save(token, m) {
   if (!m.dirty.size) return;
-  const data = [], clear = [];
+  const data = [];
   for (const t of m.dirty) {
     const rows = m[t].map(r => r.map(v => v === undefined || v === null ? '' : v));
+    for (let k = rows.length; k < m[t + '#']; k++) rows.push(Array(WIDTH[t]).fill(''));
     if (rows.length) data.push({ range: rng(t, 'A2', COL(WIDTH[t]) + (rows.length + 1)), values: rows });
-    if (m[t + '#'] > rows.length) clear.push(rng(t, 'A' + (rows.length + 2), COL(WIDTH[t]) + (m[t + '#'] + 1)));
   }
-  if (clear.length) await g(token, SHEETS + m.id + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: clear }) });
   if (data.length) await g(token, SHEETS + m.id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+  for (const t of m.dirty) { m[t + '#'] = m[t].length; m.sig[t] = sigOf(m[t]); }
+  m.dirty.clear();
+}
+/** 讀 → 套用 → 確認沒被別人改過 → 寫。別台裝置剛好同時寫，就重讀重套；連續 3 次都撞到，就先不寫，讓 App 留著稍後再送 */
+async function withSheet(token, id, apply) {
+  for (let k = 0; k < 3; k++) {
+    const m = await load(token, id);
+    const res = await apply(m);
+    listTx(m);   // 沒有 id 的列先補上 id，一起比對、一起寫
+    if (!m.dirty.size || !(await changedSince(token, m))) return { m, res };
+  }
+  throw new AppError('busy', 409, '另一台裝置正在同步，等一下會自動再送');
 }
 
 /* ---------- 讀成 App 需要的格式 ---------- */
@@ -225,12 +253,13 @@ function listAccounts(m) {
     img: IMG_RE.test(str(r[4])) ? str(r[4]) : '', currency: CUR_RE.test(str(r[5]).trim()) ? str(r[5]).trim() : 'TWD', opening: num(r[6]),
     stmtDay: day(r[7]), dueDay: day(r[8]), payFrom: str(r[9]).trim(), keys: str(r[10]).trim(), rate: Math.max(0, num(r[11])), loanPay: Math.max(0, num(r[12])), loanDone: ym(r[13]) }));
 }
+const colorIdx = v => { const s = str(v).trim(); return /^\d{1,2}$/.test(s) && Number(s) < 16 ? Number(s) : null; };
 function listCats(m) {
-  return m[CAT].filter(r => str(r[0]).trim()).map(r => ({ name: str(r[0]).trim(), kind: str(r[1]).trim() === '收入' ? 'in' : 'out', icon: ICON_RE.test(str(r[2]).trim()) ? str(r[2]).trim() : 'tag', budget: Math.max(0, num(r[3])), color: str(r[4]).trim() !== '' && /^\d$/.test(str(r[4]).trim()) ? Number(str(r[4]).trim()) : null }));
+  return m[CAT].filter(r => str(r[0]).trim()).map(r => ({ name: str(r[0]).trim(), kind: str(r[1]).trim() === '收入' ? 'in' : 'out', icon: ICON_RE.test(str(r[2]).trim()) ? str(r[2]).trim() : 'tag', budget: Math.max(0, num(r[3])), color: colorIdx(r[4]) }));
 }
 function listRules(m) {
   return m[RULE].filter(r => str(r[0]).trim()).map(r => ({ id: str(r[0]).trim(), kind: KIND_FROM[str(r[1]).trim()] || 'out', amt: num(r[2]), cat: str(r[3]), acc: str(r[4]),
-    to: str(r[5]), day: day(r[6]) || 1, note: str(r[7]), done: ym(r[8]), paused: truthy(r[9]) }));
+    to: str(r[5]), day: day(r[6]) || 1, note: str(r[7]), done: ym(r[8]), paused: truthy(r[9]), fee: Math.max(0, num(r[10])) }));
 }
 function listRates(m) {
   const res = { TWD: 1 };
@@ -291,7 +320,7 @@ function category(m, o) {
   if (!r) { r = [name, k, 'tag', '', '']; m[CAT].push(r); }
   if (o.icon !== undefined && o.icon !== null) r[2] = ICON_RE.test(str(o.icon)) ? str(o.icon) : 'tag';
   if (o.budget !== undefined && o.budget !== null) r[3] = Math.max(0, Math.round(num(o.budget))) || '';
-  if (o.color !== undefined) r[4] = o.color === null || o.color === '' || !/^\d$/.test(String(o.color)) ? '' : Number(o.color);
+  if (o.color !== undefined) { const c = colorIdx(o.color); r[4] = c === null ? '' : c; }
   m.dirty.add(CAT);
 }
 function reorder(m, t, order, keyOf) {
@@ -313,7 +342,7 @@ function applyOp(m, op) {
     case 'categoryOrder': reorder(m, CAT, op.keys, r => (str(r[1]).trim() === '收入' ? 'in' : 'out') + ':' + str(r[0]).trim()); break;
     case 'rule': {
       const u = op.rule; if (!u || !u.id) break; const kind = KIND_FROM[u.kind] || 'out';
-      upsertRow(m, RULE, str(u.id), [str(u.id), KIND_TO[kind], num(u.amt), str(u.cat), str(u.acc), kind === 'xfer' ? str(u.to) : '', day(u.day) || 1, str(u.note), ym(u.done), u.paused ? 'TRUE' : '']);
+      upsertRow(m, RULE, str(u.id), [str(u.id), KIND_TO[kind], num(u.amt), str(u.cat), str(u.acc), kind === 'xfer' ? str(u.to) : '', day(u.day) || 1, str(u.note), ym(u.done), u.paused ? 'TRUE' : '', kind === 'xfer' && num(u.fee) > 0 ? num(u.fee) : '']);
       break;
     }
     case 'ruleDelete': removeRow(m, RULE, r => str(r[0]).trim() === str(op.id)); break;
@@ -349,8 +378,9 @@ function parseMoney(v) {
     || s.match(new RegExp('(?:消費|金額|刷卡|扣款|支付|付款)[^\\d]{0,8}' + num))
     || s.match(new RegExp(num));
   if (!m) return { amt: 0, cur: '' };
-  const around = s.slice(Math.max(0, m.index - 6), m.index + m[0].length + 6);
-  const hit = CUR_WORDS.find(([, re]) => re.test(around));
+  // 先看金額本身帶的幣別（例如「USD 100」），沒有才看前後幾個字
+  const after = s.slice(m.index + m[0].length, m.index + m[0].length + 4), around = s.slice(Math.max(0, m.index - 6), m.index + m[0].length + 6);
+  const hit = CUR_WORDS.find(([, re]) => re.test(m[0])) || CUR_WORDS.find(([, re]) => re.test(after)) || CUR_WORDS.find(([, re]) => re.test(around));
   return { amt: Number(m[1]), cur: hit ? hit[0] : '' };
 }
 function parseAmount(v) { return parseMoney(v).amt; }
@@ -361,9 +391,13 @@ function cardKey(card, text) {
   const m = str(text).match(/(?:末四碼|末4碼|卡號末?|尾號|後四碼|\*{2,}|[xX]{2,})[^\d]{0,4}(\d{4})/);
   return m ? 'last4:' + m[1] : '';
 }
+// 不是「消費成功」的通知：刷卡失敗、驗證碼、促銷活動（例如「單筆消費滿 3000 元」）
+const NOT_PURCHASE = /失敗|未成功|不成功|未完成|拒絕|婉拒|交易取消|取消交易|已取消|退刷|驗證碼|認證碼|OTP|動態密碼|一次性密碼|(?:單筆|累積|累計|消費|刷)\s*滿\s*(?:NT\$|\$)?\s*[\d,]+|優惠活動|活動期間|登錄/i;
+const TWD_AMT = /(?:NT\$|TWD|新台幣|新臺幣|台幣|臺幣)\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:TWD|新台幣|新臺幣|台幣|臺幣)/i;
 function quickAdd(m, p, u) {
-  const text = str(p.text), card = str(p.card);
-  const money = parseMoney(p.amount !== undefined && p.amount !== '' ? p.amount : text);
+  const text = str(p.text), card = str(p.card), given = p.amount !== undefined && p.amount !== '';
+  if (!given && NOT_PURCHASE.test(text)) return { ok: true, skipped: 'not_purchase', message: '這則看起來不是消費成功的通知，沒有記' };
+  const money = parseMoney(given ? p.amount : text);
   let amt = money.amt;
   if (!(amt > 0)) return { ok: false, error: 'no_amount', message: '沒有找到金額，這筆沒有記' };
   const accounts = listAccounts(m), hay = (card + ' ' + text).toLowerCase();
@@ -381,26 +415,31 @@ function quickAdd(m, p, u) {
   let cat = '其他';
   for (let i = all.length - 1; i >= 0; i--) if (merchant && all[i].kind === 'out' && all[i].note === merchant && all[i].cat) { cat = all[i].cat; break; }
   const d = today(), now = Date.now();
-  // 同一筆消費常會來兩次（Apple Pay 自動化＋銀行 LINE 通知），兩邊帶的資料也不一樣：
-  // 30 分鐘內同金額、帳戶不衝突 → 當成同一筆，只把缺的帳戶或店家補上；6 小時內 → 照記但標「可能重複」讓人確認
+  // 先換成帳戶的幣別，再跟之前的紀錄比對（不然 USD 25 和已經換好的 NT$800 會被當成兩筆）
+  const cur = (accounts.find(a => a.name === acc) || {}).currency || 'TWD', rates = listRates(m);
+  let fx = '';
+  if (money.cur && money.cur !== cur) {
+    const tw = cur === 'TWD' ? text.match(TWD_AMT) : null, twAmt = tw ? Number(str(tw[1] || tw[2]).replace(/,/g, '')) : 0;
+    if (twAmt > 0) { fx = '（' + money.cur + ' ' + money.amt + '）'; amt = twAmt; }          // 通知裡同時有台幣實扣金額：用台幣
+    else if (rates[money.cur] && (cur === 'TWD' || rates[cur])) { fx = '（' + money.cur + ' ' + money.amt + '）'; amt = Math.round(money.amt * rates[money.cur] / (cur === 'TWD' ? 1 : rates[cur]) * 100) / 100; }
+    else return { ok: false, error: 'no_rate', message: '沒有 ' + money.cur + ' 的匯率，這筆沒有記，請在 App 手動記' };
+  }
+  // 同一筆消費常會來兩次（Apple Pay 自動化＋銀行 LINE 通知）：
+  // 30 分鐘內同金額、帳戶不衝突、店家沒有對不上 → 當成同一筆，只把缺的補上；其他同金額的 → 照記但標「可能重複」讓人確認
+  const shop = n => str(n).replace(/^【可能重複】/, '').replace(/（[A-Z]{3} [\d.]+）$/, '').trim().toLowerCase();
+  const shopOk = t => !merchant || !shop(t.note) || shop(t.note).includes(merchant.toLowerCase()) || merchant.toLowerCase().includes(shop(t.note));
   const same = t => t.kind === 'out' && Math.abs(t.amt - amt) < 0.005 && (!acc || !t.acc || t.acc === acc) && t.ts > 0;
-  const near = all.filter(t => same(t) && now - t.ts >= 0 && now - t.ts < 30 * 60000).pop();
+  const near = all.filter(t => same(t) && shopOk(t) && now - t.ts >= 0 && now - t.ts < 30 * 60000).pop();
   if (near) {
     const fix = {};
     if (acc && !near.acc) fix.acc = acc;
-    if (merchant && (!near.note || near.note === text.slice(0, 30) || /消費|刷卡|NT\$|末四碼|新台幣/.test(near.note))) fix.note = merchant;
+    if (merchant && !shop(near.note)) fix.note = merchant + fx;
     if (Object.keys(fix).length) applyOp(m, { op: 'upsert', tx: { ...near, ...fix } });
     return { ok: true, skipped: 'duplicate', message: '這筆剛剛記過了，沒有重複記' + (fix.acc ? '（補上了' + fix.acc + '）' : fix.note ? '（補上了店家）' : '') };
   }
   const maybe = all.some(t => same(t) && now - t.ts < 6 * 3600000);
-  const cur = (accounts.find(a => a.name === acc) || {}).currency || 'TWD', rates = listRates(m);
-  // 海外消費：通知是外幣（例如 ¥1,200），換成帳戶的幣別記，原本的金額留在備註
-  let fx = '';
-  if (money.cur && money.cur !== cur && rates[money.cur]) {
-    fx = '（' + money.cur + ' ' + money.amt + '）';
-    amt = Math.round(money.amt * rates[money.cur] / (cur === 'TWD' ? 1 : (rates[cur] || 1)) * 100) / 100;
-  }
-  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5) + (key ? '_' + b64u(new TextEncoder().encode(key).slice(0, 60)) : ''), kind: 'out', date: d, amt, cat, acc, note: (maybe ? '【可能重複】' : '') + (merchant || text.slice(0, 30)) + fx, ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
+  // 備註只放店家；找不到店家就留空，不把通知原文（可能有卡號、餘額）寫進表
+  const tx = { id: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 5) + (key ? '_' + b64u(new TextEncoder().encode(key).slice(0, 60)) : ''), kind: 'out', date: d, amt, cat, acc, note: ((maybe ? '【可能重複】' : '') + merchant + fx).trim(), ts: now, cur, rate: cur === 'TWD' ? 1 : (rates[cur] || 1), review: true };
   applyOp(m, { op: 'upsert', tx });
   return { ok: true, added: { amount: amt, account: acc || '（未辨識）', category: cat, note: tx.note },
     message: '已記帳 ' + (cur === 'TWD' ? '$' : cur + ' ') + amt + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
@@ -416,8 +455,10 @@ async function backupNow(env, u) {
   await g(token, DRIVE + '/' + u.sheet + '/copy?fields=id', { method: 'POST', body: JSON.stringify({ name: 'Maneki Neko 備份 ' + stamp, parents: [folder.id] }) });
   const list = (await g(token, DRIVE + '?q=' + encodeURIComponent(`'${folder.id}' in parents and trashed=false`) + '&orderBy=createdTime desc&fields=files(id,name)&pageSize=100')).files || [];
   for (const f of list.filter(f => f.name.startsWith('Maneki Neko 備份')).slice(12)) await g(token, DRIVE + '/' + f.id, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
-  u.backup = { on: true, last: stamp };
-  await putJ(env, 'u:' + u.sub, u);
+  // 備份要幾秒：期間使用者可能改了預算或關掉備份，所以重新讀一次，只更新「上次備份」
+  const cur = (await getJ(env, 'u:' + u.sub)) || u;
+  cur.backup = { on: !!(cur.backup && cur.backup.on), last: stamp };
+  await putJ(env, 'u:' + u.sub, cur);
 }
 
 async function runBackups(env) {
@@ -471,9 +512,15 @@ async function writePeople(env, t, token) {
   await g(token, SHEETS + t.sheet + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: [rng(TM, 'A2', 'C')] }) });
   if (rows.length) await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TM, 'A2', 'C' + (rows.length + 1))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: rows }) });
 }
-async function shareRead(token, t, email) {
-  if (!email) return;
-  try { await g(token, DRIVE + '/' + t.sheet + '/permissions?sendNotificationEmail=false', { method: 'POST', body: JSON.stringify({ role: 'reader', type: 'user', emailAddress: email }) }); } catch (e) {}
+/** 舊版加入時會把分帳表的檢視權開給旅伴；現在旅伴只在 App 裡看。退出、暫停、刪除時把這些檢視權收回（只收「檢視者」，不動擁有者） */
+async function revokeRead(token, t, emails) {
+  const want = new Set((emails || []).filter(Boolean).map(e => e.toLowerCase()));
+  if (!want.size || !t.sheet) return true;
+  try {
+    const j = await g(token, DRIVE + '/' + t.sheet + '/permissions?fields=permissions(id,emailAddress,role)');
+    for (const p of j.permissions || []) if (p.role === 'reader' && p.emailAddress && want.has(p.emailAddress.toLowerCase())) await g(token, DRIVE + '/' + t.sheet + '/permissions/' + p.id, { method: 'DELETE' });
+    return true;
+  } catch (e) { return false; }
 }
 /** 一個人看到的這趟旅行：自己是「我」 */
 async function tripView(env, t, sub) {
@@ -507,11 +554,11 @@ async function withTrips(env, u, snap) {
   snap.paused = Object.keys(u.paused || {});
   return snap;
 }
-/** 套用某趟旅行的 ops（split / splitDelete / members） */
-async function tripOps(env, u, id, ops) {
-  const t = await getJ(env, 't:' + id);
-  if (!t || t.stopped) return;
-  const me = meOf(t, u.sub); if (!me) return;
+/** 套用某趟旅行的 ops（split / splitDelete / members）。旅行暫停了或已經不是成員，就存進自己的分帳，不丟掉 */
+async function tripOps(env, u, id, ops, m) {
+  const t = (u.trips || []).includes(id) ? await getJ(env, 't:' + id) : null;
+  const me = t && !t.stopped ? meOf(t, u.sub) : '';
+  if (!me) { if (m) for (const op of ops) { const { trip, ...o } = op; applyOp(m, o); } return; }
   const token = await ownerToken(env, t);
   let rows = null, people = false;
   for (const op of ops) {
@@ -535,6 +582,18 @@ async function tripOps(env, u, id, ops) {
     }
   }
   if (people) { await putJ(env, 't:' + t.id, t); await writePeople(env, t, token); }
+}
+/** 自己表裡還留著某趟「共享中」旅行的分帳（例如暫停期間記的），搬進共享表 */
+async function reconcileTrips(env, u, m) {
+  const local = listSplits(m); if (!local.length) return;
+  for (const id of u.trips || []) {
+    const t = await getJ(env, 't:' + id);
+    if (!t || t.stopped || !meOf(t, u.sub)) continue;
+    const mine = local.filter(x => x.tag === t.tag);
+    if (!mine.length) continue;
+    await tripOps(env, u, t.id, mine.map(s => ({ op: 'split', s })), null);
+    removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag);
+  }
 }
 /** 發起：把個人表裡這趟的分帳搬到一份新的共享分帳表 */
 async function tripShare(env, u, token, m, body) {
@@ -569,8 +628,12 @@ async function tripResume(env, u, token, m, t) {
   const local = listSplits(m).filter(x => x.tag === t.tag).map(x => toSheet(x, me));
   for (const n of [...(listMembers(m)[t.tag] || []), ...local.flatMap(x => [x.payer, ...x.among])].map(cleanName))
     if (n && n !== ME && !t.people.some(p => p.name === n)) t.people.push({ name: n });
-  await g(token, SHEETS + t.sheet + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: [rng(TS, 'A2', 'L')] }) });
-  if (local.length) await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A2', 'L' + (local.length + 1))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: local.map(splitRow) }) });
+  // 暫停時分帳已經確定存進自己的表；自己的表是空的就保留共享表原本的內容，不先清空
+  if (local.length) {
+    const have = (await tripRows(token, t)).length, rows = local.map(splitRow);
+    while (rows.length < have) rows.push(Array(12).fill(''));
+    await g(token, SHEETS + t.sheet + '/values/' + encodeURIComponent(rng(TS, 'A2', 'L' + (rows.length + 1))) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values: rows }) });
+  }
   delete t.stopped; await putJ(env, 't:' + t.id, t); await writePeople(env, t, token);
   delete u.paused[t.tag]; u.trips = [...(u.trips || []).filter(x => x !== t.id), t.id]; await putJ(env, 'u:' + u.sub, u);
   removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag); removeRow(m, MEM, r => str(r[0]).trim() === t.tag);
@@ -593,27 +656,38 @@ async function tripJoin(env, u, m, body) {
   await putJ(env, 't:' + t.id, t);
   u.trips = [...(u.trips || []).filter(x => x !== t.id), t.id]; await putJ(env, 'u:' + u.sub, u);
   const token = await ownerToken(env, t);
-  await writePeople(env, t, token); await shareRead(token, t, u.email);
-  // 加入前自己在同名旅行記的分帳，一起搬進共享表
+  await writePeople(env, t, token);
+  // 自己原本也有同名的分帳：使用者選「一起放進去」才搬；沒選就改名留在自己的帳，不會分享出去
   const mine = listSplits(m).filter(x => x.tag === t.tag);
-  if (mine.length) { await tripOps(env, u, t.id, mine.map(s => ({ op: 'split', s }))); removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag); }
-  removeRow(m, MEM, r => str(r[0]).trim() === t.tag);
+  if (mine.length && body.merge === true) { await tripOps(env, u, t.id, mine.map(s => ({ op: 'split', s })), null); removeRow(m, SPLIT, r => str(r[1]).trim() === t.tag); removeRow(m, MEM, r => str(r[0]).trim() === t.tag); }
+  else if (mine.length || listMembers(m)[t.tag]) {
+    const used = new Set(listSplits(m).map(x => x.tag)); let nt = t.tag + '-舊', k = 2; while (used.has(nt)) nt = t.tag + '-舊' + k++;
+    for (const r of m[SPLIT]) if (str(r[1]).trim() === t.tag) { r[1] = nt; m.dirty.add(SPLIT); }
+    for (const r of m[MEM]) if (str(r[0]).trim() === t.tag) { r[0] = nt; m.dirty.add(MEM); }
+    t.renamed = nt;
+  }
   return t;
 }
 /** 成員退出：名字和紀錄留著；發起人停止共享：分帳搬回自己的表，其他人看不到了 */
 async function tripLeave(env, u, m, body) {
   const t = await getJ(env, 't:' + str(body.trip)); if (!t) return;
   if (t.owner !== u.sub) {
-    const p = t.people.find(x => x.sub === u.sub); if (p) { delete p.sub; delete p.email; delete p.joined; }
-    await putJ(env, 't:' + t.id, t); try { await writePeople(env, t); } catch (e) {}
+    const p = t.people.find(x => x.sub === u.sub), email = p && p.email;
+    if (p) { delete p.sub; delete p.email; delete p.joined; }
+    await putJ(env, 't:' + t.id, t);
+    try { const ot = await ownerToken(env, t); await writePeople(env, t, ot); await revokeRead(ot, t, [email]); } catch (e) {}
   } else {
     const me = meOf(t, u.sub), token = await accessToken(env, u);
     const list = listSplits({ [SPLIT]: await tripRows(token, t) }).map(x => toLocal(x, me));
     for (const x of list) applyOp(m, { op: 'split', s: { ...x, tag: t.tag } });
     const others = t.people.map(p => p.name).filter(n => n !== me);
     applyOp(m, { op: 'members', tag: t.tag, names: others });
+    // 先確定分帳已經寫進自己的表（而且沒有撞到別台裝置），才改成「暫停」；寫失敗就整個不暫停
+    if (await changedSince(token, m)) throw new AppError('busy', 409, '另一台裝置正在同步，等一下再按一次');
+    await save(token, m);
     t.stopped = Date.now(); await putJ(env, 't:' + t.id, t);
     u.paused = { ...(u.paused || {}), [t.tag]: t.id };
+    await revokeRead(token, t, t.people.filter(p => p.sub !== u.sub).map(p => p.email));
   }
   u.trips = (u.trips || []).filter(x => x !== t.id); await putJ(env, 'u:' + u.sub, u);
 }
@@ -632,8 +706,14 @@ async function api(env, body, origin, ctx) {
     // 旅行：自己發起的整趟從伺服器刪掉（分帳表還在自己的雲端硬碟）；別人發起的只拿掉自己的帳號和 email
     for (const id of [...new Set([...(u.trips || []), ...Object.values(u.paused || {})])]) {
       const t = await getJ(env, 't:' + id); if (!t) continue;
-      if (t.owner === u.sub) { await env.LEDGER.delete('t:' + id); if (t.invite) await env.LEDGER.delete('i:' + t.invite); }
-      else { const pp = t.people.find(x => x.sub === u.sub); if (pp) { delete pp.sub; delete pp.email; delete pp.joined; await putJ(env, 't:' + id, t); } }
+      if (t.owner === u.sub) {
+        try { await revokeRead(await accessToken(env, u), t, t.people.filter(p => p.sub !== u.sub).map(p => p.email)); } catch (e) {}
+        await env.LEDGER.delete('t:' + id); if (t.invite) await env.LEDGER.delete('i:' + t.invite);
+      } else {
+        const pp = t.people.find(x => x.sub === u.sub), email = pp && pp.email;
+        if (pp) { delete pp.sub; delete pp.email; delete pp.joined; await putJ(env, 't:' + id, t); }
+        try { await revokeRead(await ownerToken(env, t), t, [email]); } catch (e) {}
+      }
     }
     await env.LEDGER.delete('s:' + await sha(body.session));
     if (u.qt) await env.LEDGER.delete('q:' + u.qt);
@@ -648,9 +728,10 @@ async function api(env, body, origin, ctx) {
   if (a === 'create' || a === 'use') {
     const id = a === 'create' ? await createSheet(token) : str(body.id).trim();
     if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new AppError('bad_sheet');
+    if (a === 'use') await checkFormat(token, id);
     u.tabs = 0; await ensureTabs(token, id, u, env);
     u.sheet = id; await putJ(env, 'u:' + u.sub, u);
-    const m = await load(token, id);
+    const { m } = await withSheet(token, id, () => {});
     const snap = snapshot(m, u);
     await save(token, m);
     return { ...snap, sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
@@ -659,7 +740,8 @@ async function api(env, body, origin, ctx) {
   await ensureTabs(token, u.sheet, u, env);
   if (a === 'tripPeek') {
     const t = await tripByCode(env, body.code);
-    return { ok: true, tag: t.tag, ownerEmail: t.ownerEmail, member: t.people.some(p => p.sub === u.sub), open: t.people.filter(p => !p.sub).map(p => p.name), taken: t.people.filter(p => p.sub).map(p => p.name) };
+    const mineN = t.people.some(p => p.sub === u.sub) ? 0 : listSplits({ [SPLIT]: (await readTabs(token, u.sheet, [SPLIT]))[SPLIT] }).filter(x => x.tag === t.tag).length;
+    return { ok: true, tag: t.tag, mine: mineN, ownerEmail: t.ownerEmail, member: t.people.some(p => p.sub === u.sub), open: t.people.filter(p => !p.sub).map(p => p.name), taken: t.people.filter(p => p.sub).map(p => p.name) };
   }
   if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
     const ops = Array.isArray(body.ops) ? body.ops : [], mine = ops.filter(op => op && !op.trip);
@@ -675,18 +757,16 @@ async function api(env, body, origin, ctx) {
       if (u.cardMap[key] !== acc) { u.cardMap[key] = acc; learnt = true; }
     }
     if (learnt) { const ks = Object.keys(u.cardMap); for (const k of ks.slice(0, Math.max(0, ks.length - 200))) delete u.cardMap[k]; delete u.pend; await putJ(env, 'u:' + u.sub, u); }
-    let m;
-    for (let k = 0; k < 3; k++) {   // 另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
-      m = await load(token, u.sheet);
-      for (const op of mine) applyOp(m, op);
-      if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
-    }
+    // 另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
+    const { m } = await withSheet(token, u.sheet, m => { for (const op of mine) applyOp(m, op); });
     const tripOpsBy = {};
     for (const op of ops) if (op && op.trip) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op);
-    for (const [id, ops] of Object.entries(tripOpsBy)) if ((u.trips || []).includes(id)) await tripOps(env, u, id, ops);
+    // 旅行暫停了或已經不是成員：這些分帳不丟掉，存進自己的分帳
+    for (const [id, ops] of Object.entries(tripOpsBy)) await tripOps(env, u, id, ops, m);
+    await reconcileTrips(env, u, m);
     let extra = {};
     if (a === 'tripShare') await tripShare(env, u, token, m, body);
-    if (a === 'tripJoin') { const t = await tripJoin(env, u, m, body); extra = { joined: t.tag }; }
+    if (a === 'tripJoin') { const t = await tripJoin(env, u, m, body); extra = { joined: t.tag, renamed: t.renamed || '' }; }
     if (a === 'tripLeave') await tripLeave(env, u, m, body);
     const snap = await withTrips(env, u, snapshot(m, u));
     await save(token, m);
@@ -721,12 +801,8 @@ async function quick(env, qt, body) {
   if (!u || !u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   const token = await accessToken(env, u);
   await ensureTabs(token, u.sheet, u, env);
-  let m, res;
-  for (let k = 0; k < 3; k++) {   // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
-    m = await load(token, u.sheet);
-    res = quickAdd(m, body, u);
-    if (!m.dirty.has(TX) || !(await txChanged(token, m))) break;
-  }
+  // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
+  const { m, res } = await withSheet(token, u.sheet, m => quickAdd(m, body, u));
   await save(token, m);
   return res;
 }

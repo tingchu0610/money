@@ -1,5 +1,5 @@
 // Maneki Neko service worker：讓 App 離線也能打開
-const VERSION = 'ledger-v70';
+const VERSION = 'ledger-v71';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './icons/favicon-64.png', './icons/icon-192.png', './icons/icon-dark-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -24,13 +24,14 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req.url, { cache: 'no-cache' }).then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./config.js', copy)); return res; }).catch(() => caches.match('./config.js')));
     return;
   }
-  // 頁面：先拿網路上的新版，沒網路才用快取
+  // 頁面：先拿網路上的新版，沒網路才用快取。只有首頁存成 index.html；說明頁各自存；登入回呼頁和錯誤回應都不存
   if (req.mode === 'navigate') {
+    const p = url.pathname, home = p.endsWith('/') || p.endsWith('/index.html'), noCache = p.endsWith('/auth.html');
+    const key = home ? './index.html' : url.origin + p;
     e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
-      const copy = res.clone();
-      caches.open(VERSION).then(c => c.put('./index.html', copy));
+      if (res.ok && !noCache && !res.redirected) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(key, copy)); }
       return res;
-    }).catch(() => caches.match('./index.html')));
+    }).catch(async () => (!noCache && await caches.match(key)) || (home ? caches.match('./index.html') : new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><p style="font:16px system-ui;padding:24px">目前沒有網路，連上後再打開這一頁。<br><a href="./">回到 Maneki Neko</a></p>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))));
     return;
   }
 

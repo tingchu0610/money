@@ -47,13 +47,14 @@ pre{margin:0;max-height:220px;overflow:auto;padding:10px 12px;font:12px/1.5 ui-m
   try{const r=await fetch(C.api+'/auth/exchange',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({code:p.get('code'),state:p.get('state')||''})});
     const j=await r.json();if(!j.ok)throw new Error(j.message||j.error||('HTTP '+r.status));
     let old={};try{old=JSON.parse(localStorage.getItem('ledger.cfg')||'{}')||{}}catch(e){}
-    localStorage.setItem('ledger.cfg',JSON.stringify({g:1,token:j.token,email:j.email,sheet:old.g?old.sheet||'':'',sheetUrl:old.g?old.sheetUrl||'':'',quick:old.g?old.quick||'':''}));localStorage.setItem('ledger.gNonce','null');
+    const same=old.g&&(!old.email||old.email===j.email);
+    localStorage.setItem('ledger.cfg',JSON.stringify({g:1,token:j.token,email:j.email,sheet:same?old.sheet||'':'',sheetUrl:same?old.sheetUrl||'':'',quick:same?old.quick||'':'',was:old.g&&old.email&&!same?old.email:undefined}));localStorage.setItem('ledger.gNonce','null');
     document.querySelector('h1').textContent='登入完成';
     if(window.opener){try{opener.postMessage({ledgerAuth:j},location.origin)}catch(e){}window.close()}
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
     show('已用 <b>'+j.email+'</b> 登入。'+(ios?'<br>如果你是從主畫面上的 Maneki Neko 來的，切回那個 App 就好，會自動接上。':''),true);
     if(!ios)setTimeout(()=>location.replace('./'),900)}
-  catch(e){show('登入沒有成功：'+e.message+'<br>回到 Maneki Neko 再按一次登入試試。',true)}})();
+  catch(e){show(/fetch|network|load/i.test(e.message)?'連不上登入伺服器，請確認網路後，回到 Maneki Neko 再按一次登入。':'登入沒有成功：'+e.message+'<br>回到 Maneki Neko 再按一次登入試試。',true)}})();
 </script>
 </body>
 </html>

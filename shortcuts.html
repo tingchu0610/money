@@ -88,7 +88,7 @@ li p .en,td .en{display:inline;margin:0 0 0 4px}
 
 <details class="way"><summary><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span><b>銀行 LINE 通知就記</b><small>iOS 27 以上・約 2 分鐘</small></span></summary>
 <ol>
-<li><b>「自動化」→ ＋ →「通知」，App 選 LINE</b><span class="en">Automation → + → Notification</span><p>「內容包含」填<b>消費</b>，再選「立即執行」。這樣只有銀行的消費通知會觸發。</p></li>
+<li><b>「自動化」→ ＋ →「通知」，App 選 LINE</b><span class="en">Automation → + → Notification</span><p>「內容包含」填<b>消費</b>，再選「立即執行」。注意：朋友傳的訊息裡有「消費」也會觸發，所以自動記的每一筆都會先放「待確認」，請在 App 裡核對金額。刷卡失敗、驗證碼和優惠活動的通知不會被記。</p></li>
 <li><b>加「取得 URL 內容」，貼上網址</b><span class="en">Get Contents of URL</span><p>方法 POST、本文 JSON，只加一個欄位：</p>
 <table><tr><td>text</td><td>「捷徑輸入」改成<b>內文</b><span class="en">Body</span></td></tr></table></li>
 </ol>
