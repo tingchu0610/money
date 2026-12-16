@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v68">
+<meta name="build" content="ledger-v69">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -205,7 +205,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 .btn:disabled{opacity:.5}
 </style>
 <section id="v-list" hidden>
-  <div class="srch"><input id="q" type="search" placeholder="搜尋店家、備註、分類、付款方式" aria-label="搜尋"><button type="button" id="advB" class="ib" aria-label="進階篩選" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button><button type="button" id="calB" class="ib" aria-label="月曆檢視" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button></div>
+  <div class="srch"><input id="q" type="search" placeholder="搜尋店家、備註、分類" aria-label="搜尋"><button type="button" id="advB" class="ib" aria-label="進階篩選" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button><button type="button" id="calB" class="ib" aria-label="月曆檢視" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button></div>
   <form id="adv" class="adv" hidden>
     <label>金額<span><input class="fld num" id="aMin" inputmode="numeric" placeholder="最少"> – <input class="fld num" id="aMax" inputmode="numeric" placeholder="最多"></span></label>
     <label>日期<span><input class="fld" id="aFrom" type="date"> – <input class="fld" id="aTo" type="date"></span></label>
@@ -242,7 +242,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
   <div class="sec" id="sBarsSec" hidden><h2>每月支出</h2><div class="bars" id="sBars"></div></div>
   <div class="sec"><h2>各付款方式支出</h2><div class="hb" id="sAcc"></div></div>
   <div class="sec" id="tagWrap" hidden><h2>旅行</h2><p class="sub">備註加上同一個 #標籤 的紀錄，會算成同一趟。進行中的那一趟，新紀錄會自動加上標籤。</p><div class="tagl" id="tagList"></div>
-    <form class="tripf" id="tripF"><input class="fld" id="tripIn" placeholder="新的旅行或專案，例如 北海道" aria-label="旅行或專案名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>
+    <form class="tripf" id="tripF"><input class="fld" id="tripIn" placeholder="新的旅行，例如 北海道" aria-label="旅行名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>
   <div class="sec" id="trWrap" hidden><h2>近 6 個月趨勢</h2><div class="chips" id="trChips"></div><div class="bars b6" id="trBars"></div><p class="sub" id="trNote" style="margin:8px 0 0"></p></div>
   <div class="sec" id="nwWrap" hidden><h2>淨資產走勢 <small class="sub" id="nwNow" style="font-weight:400"></small></h2><div id="nwChart"></div><p class="sub" style="margin:8px 0 0">每月月底的帳戶總和；外幣用現在的匯率換算。</p></div>
 </section>
@@ -463,7 +463,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <hr>
     <span class="lbl">功能開關</span>
     <div id="feats" class="feats"></div>
-    <p class="hint" id="scLink" hidden>用 Siri 記帳、Apple Pay 刷卡自動記，都要在 iPhone 捷徑設定一次：<a href="shortcuts.html" style="color:var(--acc)">捷徑設定教學</a></p>
+    <p class="hint" id="scLink" hidden>自動記帳要在 iPhone 的「捷徑」設定一次：<a href="shortcuts.html" style="color:var(--acc)">看設定教學</a></p>
     <div id="splitCfg" hidden><label class="lbl" for="pName">伴侶的稱呼</label><input class="fld" id="pName" placeholder="例如 寶貝、小明"></div>
     <div class="feat" style="border-bottom:0"><span><b>每月自動備份</b><small>每月 1 號在雲端硬碟「Maneki Neko 備份」存一份，保留最近 12 份<span id="bkLast"></span></small></span><button type="button" class="tgl" id="bkSw" role="switch" aria-checked="false" aria-label="每月自動備份"></button></div>
     <hr>
@@ -500,10 +500,10 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <form id="addCat" novalidate>
       <span class="lbl">新增分類</span>
       <div style="display:flex;gap:8px"><input class="fld" id="ncName" placeholder="例如 早餐、加油、寵物" autocomplete="off" aria-label="分類名稱"><button class="btn pri" style="flex:none">新增</button></div>
-      <span class="lbl">選一個圖案</span>
-      <div class="icg" id="ncIcons"></div>
+      <div id="ncPick" hidden><span class="lbl">選一個圖案</span>
+      <div class="icg" id="ncIcons"></div></div>
     </form>
-    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序；按「編輯」可以改名稱、顏色和圖案，改名時過去的紀錄會一起改。刪除分類時，過去的紀錄會留著原本的分類名稱。</p>
+    <p class="hint">按住 <b>⠿</b> 拖曳排序；按「編輯」改名稱、顏色、圖案，過去的紀錄會一起改。刪除分類不會刪掉過去的紀錄。</p>
     <div id="catList"></div>
   </div>
 </div>
@@ -543,7 +543,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
       <div class="addf"><input class="fld" id="naName" placeholder="例如 國泰 CUBE" autocomplete="off" aria-label="帳戶名稱"><select class="fld" id="naGroup" aria-label="類型"></select><select class="fld" id="naCur" aria-label="幣別"></select></div>
       <button class="btn pri" style="width:100%;margin-top:8px">新增</button>
     </form>
-    <p class="hint">按住左邊的 <b>⠿</b> 拖曳可以調整順序。刪除帳戶時，用它記過的紀錄會留在你的 Google Sheet，統計照樣算進去。</p>
+    <p class="hint">按住 <b>⠿</b> 拖曳排序。刪除帳戶不會刪掉過去的紀錄，統計照樣算進去。</p>
     <div id="accList"></div>
   </div>
 </div>
@@ -781,7 +781,7 @@ function sums(list){
   const r={out:0,inc:0,byCat:{},byAcc:{},n:list.length};
   for(const t of list){
     const rt=rateOf(t),a=(Number(t.amt)||0)*rt,f=(Number(t.fee)||0)*rt;
-    if(t.kind==='out'){const my=a*(1-(Number(t.split)||0)/100);r.out+=my;r.byCat[t.cat||'其他']=(r.byCat[t.cat||'其他']||0)+my;r.byAcc[t.acc||'其他']=(r.byAcc[t.acc||'其他']||0)+a}
+    if(t.kind==='out'){const my=a*(1-(Number(t.split)||0)/100);r.out+=my;r.byCat[t.cat||'其他']=(r.byCat[t.cat||'其他']||0)+my;r.byAcc[t.acc||'還沒選帳戶']=(r.byAcc[t.acc||'還沒選帳戶']||0)+a}
     else if(t.kind==='in'){r.inc+=a}
     else if(t.kind==='xfer'&&f){r.out+=f;r.byCat['手續費']=(r.byCat['手續費']||0)+f;r.byAcc[t.acc||'其他']=(r.byAcc[t.acc||'其他']||0)+f}
   }
@@ -1489,7 +1489,7 @@ $('themes').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;curThe
 
 // account management
 $('naGroup').innerHTML=GROUPS.map(g=>`<option>${g}</option>`).join('');
-const curOpts=sel=>CURS.map(c=>`<option value="${c}"${c===sel?' selected':''}>${c} ${CURNAME[c]}</option>`).join('');
+const curOpts=sel=>CURS.map(c=>`<option value="${c}"${c===sel?' selected':''}>${c}</option>`).join('');
 $('naCur').innerHTML=curOpts('TWD');
 let delAcc=null,editAcc=null,sortAcc=false,sortCat=false;
 const mv=(i,k,n)=>`<span class="mvb"><button type="button" data-mv="${i}" data-d="-1" aria-label="往上" ${k===0?'disabled':''}>↑</button><button type="button" data-mv="${i}" data-d="1" aria-label="往下" ${k===n-1?'disabled':''}>↓</button></span>`;
@@ -1576,7 +1576,7 @@ $('ncIcons').addEventListener('click',e=>{const b=e.target.closest('[data-ic]');
 $('addCat').addEventListener('submit',e=>{e.preventDefault();const n=$('ncName').value.trim().replace(/\s+/g,' ');
   if(!n){toast('請輸入分類名稱');return}if(n==='轉帳'||n==='手續費'){toast('「'+n+'」是保留的名稱');return}
   if(cats.some(c=>c.name===n&&c.kind===ck)){toast('已經有「'+n+'」了');return}
-  queue({op:'category',name:n,kind:ck,icon:newIcon,...(ck==='out'?{color:freeColor()}:{})});$('ncName').value='';newIcon='tag';toast('已新增「'+n+'」')});
+  queue({op:'category',name:n,kind:ck,icon:newIcon,...(ck==='out'?{color:freeColor()}:{})});$('ncName').value='';$('ncPick').hidden=true;newIcon='tag';toast('已新增「'+n+'」')});
 function renameCat(from,to,k){const c=cats.find(c=>c.name===from&&c.kind===k)||{},pl=(THEMES[curTheme]||THEMES.muji).pal,ops=[{op:'category',name:to,kind:k,icon:c.icon||'tag',...(k==='out'?{color:c.color!=null&&c.color!==''?c.color:Math.max(0,pl.indexOf(col(from)))}:{}),...(Number(c.budget)>0?{budget:Number(c.budget)}:{})}];
   for(const t of tx)if(t.cat===from&&t.kind===k)ops.push({op:'upsert',tx:{...t,cat:to}});
   for(const r of rules)if(r.cat===from&&r.kind===k)ops.push({op:'rule',rule:{...r,cat:to}});
@@ -1584,6 +1584,7 @@ function renameCat(from,to,k){const c=cats.find(c=>c.name===from&&c.kind===k)||{
   ops.push({op:'categoryDelete',name:from,kind:k});
   if(trCat===from)trCat=to;if(fcat&&fcat.cat===from)fcat={...fcat,cat:to};
   outbox.push(...ops);LS.set('outbox',outbox);editCat=to;rebuild();sync()}
+$('ncName').addEventListener('input',()=>{$('ncPick').hidden=!$('ncName').value.trim()});
 $('catList').addEventListener('submit',e=>{const f=e.target.closest('[data-ren]');if(!f)return;e.preventDefault();const from=f.dataset.ren,to=f.querySelector('input').value.trim().replace(/\s+/g,' ');
   if(!to||to===from)return;if(to==='轉帳'||to==='手續費'){toast('「'+to+'」是保留的名稱');return}
   if(cats.some(c=>c.name===to&&c.kind===ck)){toast('已經有「'+to+'」了');return}

@@ -14,7 +14,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-16.3';
+const VERSION = '2026-12-16.4';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 4;
@@ -629,6 +629,12 @@ async function api(env, body, origin, ctx) {
   const a = body.action;
   if (a === 'logout') { await env.LEDGER.delete('s:' + await sha(body.session)); return { ok: true }; }
   if (a === 'forget') {
+    // 旅行：自己發起的整趟從伺服器刪掉（分帳表還在自己的雲端硬碟）；別人發起的只拿掉自己的帳號和 email
+    for (const id of [...new Set([...(u.trips || []), ...Object.values(u.paused || {})])]) {
+      const t = await getJ(env, 't:' + id); if (!t) continue;
+      if (t.owner === u.sub) { await env.LEDGER.delete('t:' + id); if (t.invite) await env.LEDGER.delete('i:' + t.invite); }
+      else { const pp = t.people.find(x => x.sub === u.sub); if (pp) { delete pp.sub; delete pp.email; delete pp.joined; await putJ(env, 't:' + id, t); } }
+    }
     await env.LEDGER.delete('s:' + await sha(body.session));
     if (u.qt) await env.LEDGER.delete('q:' + u.qt);
     TOKENS.delete(u.sub); await env.LEDGER.delete('a:' + u.sub); await env.LEDGER.delete('u:' + u.sub);
