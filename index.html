@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v61">
+<meta name="build" content="ledger-v62">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -936,27 +936,33 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
   for(const[t,d]of known)if(t&&!l.some(o=>o.tag===t))l.push({tag:t,out:0,n:0,first:d||todayStr(),last:d||todayStr(),cur:{},empty:1});
   l.sort((a,b)=>(trip&&b.tag===trip.tag)-(trip&&a.tag===trip.tag)||b.last.localeCompare(a.last));
   $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${spLine(o.tag)}${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
+function prefGet(k,d){const p=server&&server.prefs;return p&&k in p&&!(k==='budget'&&!p[k])?p[k]:LS.get('pref.'+k,LS.get(k==='budget'?'budget':'pref.'+k,d))}
+async function savePrefs(patch){for(const k in patch)LS.set(k==='budget'?'budget':'pref.'+k,patch[k]);server.prefs={...(server.prefs||{}),...patch};LS.set('cache',server);render();
+  try{const j=await api({action:'prefs',...patch});if(j&&j.prefs){server.prefs={...server.prefs,...j.prefs};LS.set('cache',server)}}catch(err){}}
+const noTrips=()=>!!prefGet('noTrips',false);
+function budSums(){const m=tx.filter(inMonth);if(!noTrips())return {...sums(m),tripOut:0};const a=sums(m.filter(t=>!tagsOf(t).length)),all=sums(m);return {...a,tripOut:all.out-a.out}}
 function budTotal(){const p=server&&server.prefs;return (p&&Number(p.budget))||Number(LS.get('budget',0))||0}
 $('hBud').onclick=()=>goBudget(!budTotal());
 let totEditing=false;
 function allocLine(sum,what){const B=budTotal();if(!sum)return '';
   if(!B)return `<div class="alloc"><div class="m num"><span>${what}預算加起來 <b>${money(sum)}</b></span><span>還沒設總預算</span></div></div>`;
-  const pc=Math.min(100,sum/B*100),over=sum>B,msg=over?`超過總預算 ${money(sum-B)}：每個${what==='分類'?'分類都花':'帳戶都刷'}到上限，就會超過總預算`:sum===B?'剛好分配完總預算':`在總預算內，還有 ${money(B-sum)} 沒分配`;
-  return `<div class="alloc${over?' bad':''}"><div class="m num"><span>${what}預算加起來</span><span><b>${money(sum)}</b> / 總預算 ${money(B)}</span></div><div class="pg"><i style="width:${pc}%"></i></div><small>${msg}</small></div>`}
+  const over=sum>B,msg=over?`超過總預算 ${money(sum-B)}，每個${what==='分類'?'分類都花':'帳戶都刷'}到上限就會超過`:sum===B?'剛好等於總預算':`在總預算內，還有 ${money(B-sum)} 沒分配`;
+  return `<div class="alloc${over?' bad':''}"><div class="m num"><span>${what}預算加起來 <b>${money(sum)}</b></span><span>總預算 ${money(B)}</span></div><small>${msg}</small></div>`}
 function renderTotal(s){const B=budTotal(),out=s.out,C=cats.filter(c=>c.kind==='out').reduce((a,c)=>a+(Number(c.budget)||0),0),A=Object.values(budgets).reduce((a,b)=>a+(Number(b)||0),0);
   $('totEdit').textContent=totEditing?'取消':B?'修改':'';$('totEdit').hidden=!B&&!totEditing;
   let h='';
   if(totEditing)h=`<p class="sub" style="margin:0 0 8px">所有支出加起來的上限。不想設就留空。</p><div class="crn" style="margin:0"><input class="fld num" id="totIn" inputmode="numeric" enterkeyhint="done" value="${B||''}" placeholder="例如 40000" aria-label="每月總預算"><button type="button" class="btn pri" id="totSave">儲存</button></div>`;
   else if(B){const left=B-out,pc=Math.min(100,out/B*100),cls=left<0?'over':pc>=80?'warn':'';
     h=`<div class="bd ${cls}" style="border:0;padding:0"><div class="pg"><i style="width:${pc}%"></i></div><div class="m num"><span>已花 ${money(out)} / ${money(B)}</span><span class="r">${left>=0?'剩 '+money(left):'超支 '+money(-left)}</span></div></div>`}
+  if(!totEditing){const tAll=sums(tx.filter(inMonth).filter(t=>tagsOf(t).length)).out;
+    h+=`<div class="feat" style="border:0;padding:12px 0 0"><div><b style="font-size:15px">旅行的花費不算進預算</b><small>有 #標籤 的旅行／專案另外算${tAll?`，這個月是 ${money(tAll)}`:''}</small></div><button type="button" class="tgl" id="noTripSw" role="switch" aria-checked="${noTrips()}" aria-label="旅行的花費不算進預算"></button></div>`}
   else{const sug=Math.max(C,A);
     h=`<p class="sub" style="margin:0 0 10px">設一個「所有支出加起來」的上限，首頁會顯示還剩多少；下面的分類和帳戶預算也會告訴你加起來有沒有超過。</p><div class="tbtns">${sug?`<button type="button" class="btn pri" data-tsug="${sug}">設為 ${money(sug)}</button>`:''}<button type="button" class="btn${sug?'':' pri'}" id="totSet">${sug?'自己設定':'設定每月總預算'}</button></div>${sug?`<p class="sub" style="margin:8px 0 0">${money(sug)} 是你${C>=A?'分類':'帳戶'}預算加起來的金額。</p>`:''}`}
   $('totBody').innerHTML=h;if(totEditing)setTimeout(()=>{const i=$('totIn');if(i&&document.activeElement!==i)i.focus()},50)}
-async function saveBud(v){v=Math.max(0,Math.round(v||0));LS.set('budget',v);server.prefs={...(server.prefs||{}),budget:v};LS.set('cache',server);totEditing=false;render();toast(v?'每月總預算設為 '+money(v):'已取消每月總預算');
-  try{const j=await api({action:'prefs',budget:v});if(j&&j.prefs){server.prefs=j.prefs;LS.set('cache',server)}}catch(err){}}
+function saveBud(v){v=Math.max(0,Math.round(v||0));totEditing=false;savePrefs({budget:v});toast(v?'每月總預算設為 '+money(v):'已取消每月總預算')}
 function goBudget(edit){bmode='bud';$('bmBud').setAttribute('aria-pressed','true');$('bmBal').setAttribute('aria-pressed','false');totEditing=!!edit;location.hash='budget';render();setTimeout(()=>$('totWrap').scrollIntoView({behavior:'smooth',block:'start'}),60)}
 $('totEdit').onclick=()=>{totEditing=!totEditing;render()};
-$('totBody').addEventListener('click',e=>{const sg=e.target.closest('[data-tsug]');if(sg){saveBud(+sg.dataset.tsug);return}
+$('totBody').addEventListener('click',e=>{if(e.target.closest('#noTripSw')){const v=!noTrips();savePrefs({noTrips:v});toast(v?'旅行的花費不再算進預算':'旅行的花費會算進預算');return}const sg=e.target.closest('[data-tsug]');if(sg){saveBud(+sg.dataset.tsug);return}
   if(e.target.closest('#totSet')){totEditing=true;render();return}if(e.target.closest('#totSave'))saveBud(numv($('totIn').value)||0)});
 $('totBody').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='totIn'){e.preventDefault();saveBud(numv(e.target.value)||0)}});
 function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
@@ -1029,10 +1035,10 @@ function render(){
     {const h=homeTrips(),inv=!h.includes('hTripTg')&&h.includes('hTripF');$('tripNote').innerHTML=inv?'':h;$('tripInvite').innerHTML=inv?h:''}
     {const bal=balances();const due=ALLACC.map(n=>[n,billInfo(n,bal[n]||0)]).filter(([,b])=>b&&b.billed>0&&b.due&&b.days<=7);
      $('billNote').innerHTML=due.map(([n,b])=>`<button type="button" data-pay="${esc(n)}"><span class="an">${ai(n)}<span>${esc(n)} ${b.days<0?'<b>已逾期</b>':mdStr(b.due)+' 前'}要繳 <b>${esc(fxAmt(b.billed,curOf(n)))}</b></span></span><span style="color:var(--acc)">繳款</span></button>`).join('')}
-    $('hOut').textContent=money(s.out);{const B=budTotal(),n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,el=$('hBud');
+    $('hOut').textContent=money(s.out);{const B=budTotal(),n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,el=$('hBud'),sb=budSums();
       if(!B){el.className='hbud';el.innerHTML='<span class="set">設定每月預算，看看還能花多少 ›</span>'}
-      else{const left=B-s.out,pc=Math.min(100,s.out/B*100),d=dim(Y,M-1),proj=cur&&n.getDate()<d?Math.round(s.out/n.getDate()*d):0;
-        el.className='hbud'+(left<0?' over':'');el.innerHTML=`<span class="bt"><span>${left>=0?'預算還剩 <b class="num">'+money(left)+'</b>':'已超出預算 <b class="num">'+money(-left)+'</b>'}</span><span class="num">${money(s.out)} / ${money(B)}</span></span><span class="bar"><i style="width:${pc}%"></i></span>${proj&&left>=0&&proj>B?`<span class="bt" style="margin-top:5px"><span>照這個速度，月底會花到 ${money(proj)}</span></span>`:''}`}}$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
+      else{const left=B-sb.out,pc=Math.min(100,sb.out/B*100),d=dim(Y,M-1),proj=cur&&n.getDate()<d?Math.round(sb.out/n.getDate()*d):0;
+        el.className='hbud'+(left<0?' over':'');el.innerHTML=`<span class="bt"><span>${left>=0?'預算還剩 <b class="num">'+money(left)+'</b>':'已超出預算 <b class="num">'+money(-left)+'</b>'}</span><span class="num">${money(sb.out)} / ${money(B)}</span></span><span class="bar"><i style="width:${pc}%"></i></span>${sb.tripOut?`<span class="bt" style="margin-top:5px"><span>旅行 ${money(sb.tripOut)} 另外算，不在預算裡</span></span>`:''}${proj&&left>=0&&proj>B?`<span class="bt" style="margin-top:5px"><span>照這個速度，月底會花到 ${money(proj)}</span></span>`:''}`}}$('hIn').textContent=money(s.inc);$('hBal').textContent=money(s.inc-s.out);{const n=new Date(),cur=Y===n.getFullYear()&&M===n.getMonth()+1,fut=Y>n.getFullYear()||(Y===n.getFullYear()&&M>n.getMonth()+1);const days=cur?n.getDate():fut?1:dim(Y,M-1);$('hCnt').textContent=money(s.out/days)}
     $('hPie').innerHTML=pie(s.byCat);
     $('hRecent').innerHTML=mt.length?mt.slice(0,8).map(t=>row(t,pend)).join(''):'<p class="empty">這個月還沒有紀錄，按下方 + 新增第一筆</p>';
   }
@@ -1074,9 +1080,9 @@ function render(){
     $('sAcc').innerHTML=acc.length?acc.map(([k,v])=>`<div><span class="an">${ai(k,1)}${esc(k)}</span><s><i style="width:${Math.max(0,v/mx*100)}%"></i></s><b class="num">${money(v)}</b></div>`).join(''):'<p class="empty">沒有資料</p>';
   }
   if(view==='budget'){$('balWrap').hidden=bmode!=='bal';$('budWrap').hidden=bmode==='bal';
-    $('totWrap').hidden=bmode==='bal';if(bmode!=='bal')renderTotal(s);
+    const sb=budSums();$('totWrap').hidden=bmode==='bal';if(bmode!=='bal')renderTotal(sb);
     $('cbWrap').hidden=bmode==='bal'||!F('catBudget');$('budWrap').hidden=bmode==='bal'||!F('accBudget');
-    if(bmode==='bal')renderBal();else{const ae=document.activeElement;if(!(ae&&ae.tagName==='INPUT'&&$('v-budget').contains(ae))){if(F('accBudget'))renderBudget(s);if(F('catBudget'))renderCatBudget(s)}}}
+    if(bmode==='bal')renderBal();else{const ae=document.activeElement;if(!(ae&&ae.tagName==='INPUT'&&$('v-budget').contains(ae))){if(F('accBudget'))renderBudget(sb);if(F('catBudget'))renderCatBudget(sb)}}}
 }
 let trCat='';
 let bmode='bal',fcat=null,frev=false,calOn=LS.get('calOn',false),fday=null,adv={};
@@ -1137,7 +1143,7 @@ $('cbBody').addEventListener('click',e=>{const b=e.target.closest('[data-cb]');i
 $('cbBody').addEventListener('submit',e=>{e.preventDefault();const f=e.target,inp=f.querySelector('input');if(!inp.value.trim()){toast('請先填每月金額（填 0 是取消這個分類的預算）');inp.focus();return}const n=f.querySelector('select').value,v=Math.max(0,Math.round(numv(inp.value)||0));
   queue({op:'category',name:n,kind:'out',budget:v});toast(v?n+' 每月預算 '+money(v):n+' 預算已取消')});
 function renderBudget(s){
-  s=s||sums(tx.filter(inMonth));
+  s=s||budSums();
   const order=ALLACC.filter(a=>budgets[a]>0||editBudget===a);const rest=ALLACC.filter(a=>!(budgets[a]>0)&&editBudget!==a);
   const addRow=rest.length?`<form class="addb" id="addB"><select class="fld" aria-label="帳戶">${rest.map(a=>`<option>${esc(a)}</option>`).join('')}</select><input class="fld num" inputmode="numeric" placeholder="每月預算" aria-label="每月預算"><button class="btn pri">新增預算</button></form>`:'';
   $('bBody').innerHTML=allocLine(order.reduce((a,x)=>a+(Number(budgets[x])||0),0),'帳戶')+(order.length?'':'<p class="empty">還沒有設定預算。通常設在信用卡上，控制每月刷多少。</p>')+order.map(a=>{
