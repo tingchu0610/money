@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v62">
+<meta name="build" content="ledger-v63">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -241,7 +241,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
   <div class="sec"><h2 id="sPieT">支出分類</h2><p class="sub" id="sCmp"></p><div id="sPie"></div><p class="sub" style="margin:10px 0 0">點分類可以看它的明細。</p></div>
   <div class="sec" id="sBarsSec" hidden><h2>每月支出</h2><div class="bars" id="sBars"></div></div>
   <div class="sec"><h2>各付款方式支出</h2><div class="hb" id="sAcc"></div></div>
-  <div class="sec" id="tagWrap" hidden><h2>旅行／專案</h2><p class="sub">備註裡有 #標籤 的紀錄會算在一起，跨卡片、跨幣別、跨月份。進行中的那一個，新增紀錄時會自動加上標籤。</p><div class="tagl" id="tagList"></div>
+  <div class="sec" id="tagWrap" hidden><h2>旅行／專案</h2><p class="sub">備註加上同一個 #標籤 的紀錄，會算成同一趟。進行中的那一趟，新紀錄會自動加上標籤。</p><div class="tagl" id="tagList"></div>
     <form class="tripf" id="tripF"><input class="fld" id="tripIn" placeholder="新的旅行或專案，例如 北海道" aria-label="旅行或專案名稱" maxlength="20"><button class="btn pri" style="flex:none">開始</button></form></div>
   <div class="sec" id="trWrap" hidden><h2>近 6 個月趨勢</h2><div class="chips" id="trChips"></div><div class="bars b6" id="trBars"></div><p class="sub" id="trNote" style="margin:8px 0 0"></p></div>
   <div class="sec" id="nwWrap" hidden><h2>淨資產走勢 <small class="sub" id="nwNow" style="font-weight:400"></small></h2><div id="nwChart"></div><p class="sub" style="margin:8px 0 0">每月月底的帳戶總和；外幣用現在的匯率換算。</p></div>
@@ -286,8 +286,8 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
     <div class="sec"><h2>帳戶餘額 <button class="lnk" id="mAcc2" type="button">管理帳戶</button></h2><p class="sub">點帳戶可以看它的所有紀錄。餘額不對的話，到「管理帳戶 › 編輯」輸入目前餘額。</p><div id="balBody"></div></div>
   </div>
   <div class="sec" id="totWrap" hidden><h2>每月總預算 <button class="lnk" id="totEdit" type="button">修改</button></h2><div id="totBody"></div></div>
-  <div class="sec" id="cbWrap" hidden><h2>分類預算</h2><p class="sub">每個分類這個月花了多少。</p><div id="cbBody"></div></div>
-  <div class="sec" id="budWrap" hidden><h2>帳戶預算 <button class="lnk" id="mAcc" type="button">管理帳戶</button></h2><p class="sub">信用卡算當月刷卡金額；銀行帳戶算從該帳戶付出的支出與轉帳手續費。外幣帳戶依匯率換成台幣計算。</p><div id="bBody"></div></div>
+  <div class="sec" id="cbWrap" hidden><h2>分類預算</h2><p class="sub">幫常花錢的分類設上限，例如外食、購物。</p><div id="cbBody"></div></div>
+  <div class="sec" id="budWrap" hidden><h2>帳戶預算 <button class="lnk" id="mAcc" type="button">管理帳戶</button></h2><p class="sub">算這個月從每個帳戶付出去的錢（信用卡就是刷卡金額），外幣會換成台幣。</p><div id="bBody"></div></div>
 </section>
 
 </main>
@@ -456,9 +456,8 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     </div>
     <div id="connOk" class="connok" hidden style="flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;color:var(--ink);font-weight:500"><span>你目前用的是舊的連線方式，已經停止支援。用 Google 登入後選「我已經有記帳表」，挑你現在這一份，資料就會接過去。</span><button type="button" class="btn pri" id="toGoogle" style="width:100%">改用 Google 登入</button></div>
     <hr>
-    <div id="ruleSec"><span class="lbl lblr">固定收支（每月自動記）</span>
-    <div id="ruleList"></div>
-    <p class="hint">新增紀錄時打開「每月重複」，就會出現在這裡。</p></div>
+    <span class="lbl">主題</span>
+    <div class="themes" id="themes"></div>
     <hr>
     <span class="lbl">功能開關</span>
     <div id="feats" class="feats"></div>
@@ -466,8 +465,9 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="splitCfg" hidden><label class="lbl" for="pName">伴侶的稱呼</label><input class="fld" id="pName" placeholder="例如 寶貝、小明"></div>
     <div class="feat" style="border-bottom:0"><span><b>每月自動備份</b><small>每月 1 號在雲端硬碟「Maneki Neko 備份」存一份，保留最近 12 份<span id="bkLast"></span></small></span><button type="button" class="tgl" id="bkSw" role="switch" aria-checked="false" aria-label="每月自動備份"></button></div>
     <hr>
-    <span class="lbl">主題</span>
-    <div class="themes" id="themes"></div>
+    <div id="ruleSec"><span class="lbl lblr">固定收支（每月自動記）</span>
+    <div id="ruleList"></div>
+    <p class="hint">新增紀錄時打開「每月重複」，就會出現在這裡。</p></div>
     <hr>
     <p id="syncInfo">尚未同步</p>
     <div class="row2"><button type="button" class="btn" id="syncNow">立即同步</button><button type="button" class="btn" id="csv">匯出 CSV</button></div>
@@ -646,8 +646,8 @@ const LS={get(k,d){try{const v=localStorage.getItem('ledger.'+k);return v==null?
 // connection link: #c=<base64url {u,k}> — fills in the connection once, then is removed from the address bar
 let cfg=LS.get('cfg',null);
 const FEATS=[
- ['review','自動記帳（待確認）','用 iPhone 捷徑在刷卡時自動記，記進來先放「待確認」'],
- ['tags','旅行／專案標籤','備註加 #標籤（例如 #北海道），統計整趟花多少；旅行中新紀錄自動加'],
+ ['review','自動記帳','刷卡或收到銀行通知時自動記一筆，先放在「待確認」'],
+ ['tags','旅行','用 #標籤 把一趟旅行的花費算在一起，也能和旅伴分帳'],
  ['lock','App 鎖','打開 App 時要輸入 4 位數密碼']];
 const FEAT_DEF={recent:1,repeat:1,bills:1,accBudget:1,catBudget:1,review:1,split:0,trends:1,calendar:1,lock:0,tags:1};
 let feat={...FEAT_DEF,...LS.get('feat',{})};
