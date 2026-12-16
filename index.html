@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v65">
+<meta name="build" content="ledger-v66">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -331,6 +331,7 @@ nav a[aria-current=page]{color:var(--ink);font-weight:700}
 .amt.ex input{font-size:22px}
 .calcr{margin:-6px 4px 8px;font-size:15px;color:var(--mute);text-align:right}.calcr b{color:var(--ink);font-variant-numeric:tabular-nums}
 .amt input{flex:1;border:0;background:none;font:var(--nw) 40px/1.1 var(--nf);height:60px;outline:none;width:100%}
+@supports (-webkit-touch-callout:none){.amt input{padding-top:11px}.amt>span#fCur{position:relative;top:3px}}
 .lbl{font-size:13px;color:var(--mute);margin:12px 2px 6px;display:block}
 .cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
 .cats button{height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:15px;display:flex;align-items:center;justify-content:center;gap:6px}
@@ -1232,9 +1233,15 @@ $('fAccs').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;$('fAcc
 $('fFrom').onchange=$('fTo').onchange=()=>{rateTouched=false;toAmtTouched=false;drawAccChips()};
 function drawCats(){const l=kind==='in'?INC:OUT;if(!l.includes(cat)){const lc=LS.get('lastCat_'+kind,'');cat=l.includes(lc)?lc:l[0]}$('fCats').innerHTML=l.map(c=>`<button type="button" data-c="${esc(c)}" aria-pressed="${c===cat}"><span class="ci" style="background:${col(c)}">${svgI(catIcon(c))}</span>${esc(c)}</button>`).join('')}
 $('fCats').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;cat=b.dataset.c;drawCats()};
-function setKind(k){setTimeout(()=>{if(typeof tagUI==='function')tagUI()});kind=k;rateTouched=false;toAmtTouched=false;document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
+let outAccNow='';
+function setKind(k){setTimeout(()=>{if(typeof tagUI==='function')tagUI()});if(kind==='out'&&$('fAcc').value)outAccNow=$('fAcc').value;kind=k;rateTouched=false;toAmtTouched=false;document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
   $('gCat').hidden=k==='xfer';$('gAcc').hidden=k==='xfer';$('gXfer').hidden=k!=='xfer';$('gRef').hidden=k!=='out';
-  $('accLbl').textContent=k==='in'?'存入帳戶':'付款方式';drawCats();if($('fAccs').children.length)fxUI();if($('fRecent'))drawRecent();if($('gRep'))repUI()}
+  $('accLbl').textContent=k==='in'?'存入帳戶':'付款方式';
+  if(!editId&&k!=='xfer'&&$('fAcc').options.length){const grp=n=>((accounts.find(a=>a.name===n)||{}).group)||'';
+    let want=k==='in'?LS.get('lastAccIn',''):(outAccNow||lastAcc);if(!ALLACC.includes(want))want='';
+    if(k==='in'&&!want)want=ALLACC.find(n=>grp(n)==='銀行帳戶')||ALLACC.find(n=>grp(n)!=='信用卡')||'';
+    if(want){$('fAcc').value=want;if($('fAccs').children.length)drawAccChips()}}
+  drawCats();if($('fAccs').children.length)fxUI();if($('fRecent'))drawRecent();if($('gRep'))repUI()}
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>setKind(b.dataset.k));
 let lastAcc=LS.get('lastAcc','');
 function selVal(sel,v,fb){sel.value=v;if(!v||sel.value!==v){if(v&&editId){const o=document.createElement('option');o.textContent=v;sel.appendChild(o);sel.value=v}else sel.value=fb}}
@@ -1319,7 +1326,7 @@ $('sheet').addEventListener('submit',e=>{
   if(kind==='out'&&F('split')&&$('fSplit').checked)d.split=Math.max(1,Math.min(100,numv($('fSplitP').value)||50));
   if(kind==='xfer'){d.acc=$('fFrom').value;d.to=$('fTo').value;d.fee=Math.max(0,numv($('fFee').value)||0);d.cat='轉帳';
     if(d.acc===d.to){toast('轉出和轉入不能是同一個帳戶');return}}
-  else{d.acc=$('fAcc').value;d.cat=cat;lastAcc=d.acc;LS.set('lastAcc',lastAcc);if(!d.review)LS.set('lastCat_'+kind,cat);if(!d.acc){toast('請選付款方式');return}}
+  else{d.acc=$('fAcc').value;d.cat=cat;if(kind==='in')LS.set('lastAccIn',d.acc);else{lastAcc=d.acc;LS.set('lastAcc',lastAcc)}if(!d.review)LS.set('lastCat_'+kind,cat);if(!d.acc){toast('請選付款方式');return}}
   d.cur=curOf(d.acc);d.rate=1;
   if(d.cur!=='TWD'){d.rate=numv($('fRate').value);if(!(d.rate>0)){toast('請輸入匯率');$('fRate').focus();return}}
   if(kind==='xfer'&&curOf(d.to)!==d.cur){d.toAmt=numv($('fToAmt').value);if(!(d.toAmt>0)){toast('請輸入轉入金額');$('fToAmt').focus();return}}
