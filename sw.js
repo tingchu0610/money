@@ -1,5 +1,5 @@
 // Maneki Neko service worker：讓 App 離線也能打開
-const VERSION = 'ledger-v71';
+const VERSION = 'ledger-v72';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './icons/favicon-64.png', './icons/icon-192.png', './icons/icon-dark-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -21,7 +21,11 @@ self.addEventListener('fetch', e => {
 
   // 設定檔：先拿網路上的新版
   if (sameOrigin && url.pathname.endsWith('/config.js')) {
-    e.respondWith(fetch(req.url, { cache: 'no-cache' }).then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./config.js', copy)); return res; }).catch(() => caches.match('./config.js')));
+    e.respondWith(fetch(req.url, { cache: 'no-cache' }).then(async res => {
+      // 只存成功、沒被轉址、內容是 JavaScript 的設定檔；伺服器出錯時用上一份可用的
+      if (res.ok && !res.redirected && /javascript/.test(res.headers.get('Content-Type') || '')) { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./config.js', copy)); return res; }
+      return (await caches.match('./config.js')) || res;
+    }).catch(() => caches.match('./config.js')));
     return;
   }
   // 頁面：先拿網路上的新版，沒網路才用快取。只有首頁存成 index.html；說明頁各自存；登入回呼頁和錯誤回應都不存

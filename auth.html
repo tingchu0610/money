@@ -48,7 +48,7 @@ pre{margin:0;max-height:220px;overflow:auto;padding:10px 12px;font:12px/1.5 ui-m
     const j=await r.json();if(!j.ok)throw new Error(j.message||j.error||('HTTP '+r.status));
     let old={};try{old=JSON.parse(localStorage.getItem('ledger.cfg')||'{}')||{}}catch(e){}
     const same=old.g&&(!old.email||old.email===j.email);
-    localStorage.setItem('ledger.cfg',JSON.stringify({g:1,token:j.token,email:j.email,sheet:same?old.sheet||'':'',sheetUrl:same?old.sheetUrl||'':'',quick:same?old.quick||'':'',was:old.g&&old.email&&!same?old.email:undefined}));localStorage.setItem('ledger.gNonce','null');
+    localStorage.setItem('ledger.cfg',JSON.stringify({g:1,token:j.token,email:j.email,sheet:same?old.sheet||'':'',sheetUrl:same?old.sheetUrl||'':'',quick:same?old.quick||'':'',was:old.g&&old.email&&!same?old.email:undefined,wasSheet:old.g&&old.email&&!same?old.sheet||'':undefined}));localStorage.setItem('ledger.gNonce','null');
     document.querySelector('h1').textContent='登入完成';
     if(window.opener){try{opener.postMessage({ledgerAuth:j},location.origin)}catch(e){}window.close()}
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);

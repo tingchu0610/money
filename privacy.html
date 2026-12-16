@@ -37,7 +37,7 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <main>
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
-<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-16</div></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-16（第 2 版）</div></div></header>
 <p class="lead">「Maneki Neko」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
 <h2>我們會用到哪些資料</h2>
 <ul>
@@ -47,24 +47,31 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <h2>這些資料怎麼使用</h2>
 <p>只用來在你的記帳表裡讀取、新增、修改你的紀錄，以及（你開啟時）每月在你的雲端硬碟複製一份備份。我們不會把你的資料用在廣告、不會賣給或分享給任何第三方，也不會用來訓練任何模型。</p>
 <h2>伺服器上存了什麼</h2>
-<p>為了讓你不用一直重新登入，我們的登入伺服器（Cloudflare）保存：你的 Google 帳戶 ID、電子郵件、<b>加密過的</b> Google 授權憑證、記帳表的檔案 ID、是否開啟每月備份、每月總預算等幾個 App 設定，自動記帳網址用的隨機代碼，以及自動記帳學到的「卡片 → 帳戶」對照（Apple Pay 裡的卡片名稱或卡號末四碼，對到你的帳戶名稱；不含完整卡號）。你的記帳內容只會在處理你的要求時經過伺服器，不會被保存。</p>
+<p>為了讓你不用一直重新登入，我們的登入伺服器（Cloudflare）保存以下項目，沒有其他：</p>
+<ul>
+<li>Google 帳戶 ID、電子郵件、<b>加密過的</b> Google 授權憑證、記帳表的檔案 ID。</li>
+<li>App 設定：是否開啟每月備份和上次備份日期、每月總預算、「預算不計有標籤的支出」。</li>
+<li>自動記帳：網址用的隨機代碼；學到的「卡片 → 帳戶」對照（Apple Pay 的卡片名稱或卡號末四碼，對到你的帳戶名稱；不含完整卡號）；最近 100 筆自動記帳通知裡的交易序號（用來分辨是不是同一筆）。</li>
+<li>共享旅行：見下一段。</li>
+</ul>
+<p>你的記帳內容只會在處理你的要求時經過伺服器，不會被保存。還沒上傳的紀錄只存在你的手機上。</p>
 <h2>共享旅行（旅伴分帳）</h2>
 <p>你可以邀請旅伴用他們自己的 Google 帳戶一起記一趟旅行的分帳。共享時：</p>
 <ul>
 <li>這趟旅行的分帳存在<b>發起人</b>雲端硬碟裡的一份「Maneki Neko 分帳」試算表，由 App 建立。旅伴在 App 裡看分帳，不會拿到這份表的存取權限；舊版曾開給旅伴的檢視權限，會在他退出、發起人暫停共享或刪除登入資料時收回。</li>
 <li>同一趟旅行的成員互相看得到：每個人在這趟的名字、加入者的電子郵件、以及這趟的共同花費。<b>你的個人記帳不會被旅伴看到。</b></li>
-<li>登入伺服器另外保存這趟旅行的成員名單（名字、Google 帳戶 ID、電子郵件）和邀請碼，用來確認誰可以讀寫；旅伴讀寫時，伺服器用發起人的授權存取那份分帳表。</li>
+<li>登入伺服器另外保存這趟旅行的成員名單（名字、Google 帳戶 ID、電子郵件）和邀請碼，用來確認誰可以讀寫；旅伴讀寫時，伺服器用發起人的授權存取那份分帳表。暫停共享期間，伺服器也會記下哪些分帳要在恢復後送進或刪除（只有分帳的編號），以及還沒收回成功的舊檢視權限。</li>
 <li>成員可以隨時退出。發起人可以暫停共享：分帳搬回發起人自己的記帳表，旅伴暫時看不到；成員名單和邀請碼會保留，方便之後恢復。</li><li>按「刪除我的登入資料」時，你發起的旅行會從伺服器刪除；別人發起的旅行裡，會拿掉你的 Google 帳戶和電子郵件（名字和分帳紀錄留給其他成員）。</li>
 </ul>
 <h2>如何刪除</h2>
 <ul>
-<li>在 App 的設定按「刪除我的登入資料」，伺服器上關於你的資料會立刻刪除。</li>
-<li>你也可以隨時到 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google 帳戶的第三方存取權</a> 移除「Maneki Neko」的權限。</li>
-<li>你的記帳表和備份都在你自己的雲端硬碟，要留要刪由你決定。</li>
+<li><b>刪除登入資料</b>：在 App 的設定按「刪除我的登入資料」（要先上傳完手機上的紀錄）。伺服器上上面列的你的資料會刪除，並撤銷 App 的 Google 授權；共享旅行照上一段處理。</li>
+<li><b>只撤銷授權</b>：到 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google 帳戶的第三方存取權</a> 移除「Maneki Neko」。App 之後無法再讀寫你的記帳表；伺服器上的登入資料要用上一項才會刪除。</li>
+<li><b>你的記帳表和備份</b>都在你自己的雲端硬碟，不會因為上面兩項被刪，要留要刪由你決定。</li>
 </ul>
 <h2>Google API 使用聲明</h2>
 <p>「Maneki Neko」使用 Google API 取得的資料，其使用與傳輸均遵守 <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>，包括其中的 Limited Use 規定。</p>
-<p lang="en" class="note">Maneki Neko's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Your ledger lives in a spreadsheet in your own Google Drive. The app requests only the drive.file scope, so it can access only files it creates or that you pick. Our sign-in server stores your Google account ID, email address, an encrypted OAuth token, your spreadsheet ID, your backup preference and a few app settings (such as your monthly budget), and nothing else. Use "Delete my sign-in data" in Settings, or remove access at myaccount.google.com/permissions, to delete it.</p>
+<p lang="en" class="note">Maneki Neko's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Your ledger lives in a spreadsheet in your own Google Drive. The app requests only the drive.file scope, so it can access only files it creates or that you pick. Our sign-in server stores only: your Google account ID, email address, an encrypted OAuth token and your spreadsheet ID; app settings (backup on/off and last backup date, monthly budget, whether tagged spending is left out of budgets); for auto-recording, a random URL code, the card-to-account matches it has learned (card name or last four digits, never the full number) and transaction numbers from your last 100 auto-recorded notifications; and, for shared trips, the member list (names, Google account IDs, emails), the invite code, IDs of splits waiting to be sent or deleted after a pause, and old view permissions still to be removed. Ledger entries pass through the server only while a request is handled and are not kept. "Delete my sign-in data" in Settings deletes this server data and revokes the app's Google access. Removing the app at myaccount.google.com/permissions only revokes access; it does not delete the server data. Neither deletes your spreadsheet or backups.</p>
 <h2>聯絡我們</h2>
 <p id="contact">對隱私權有疑問，請寫信到 <a id="mail" href="#"></a>。</p>
 </main>
