@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v60">
+<meta name="build" content="ledger-v61">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -460,10 +460,6 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="ruleList"></div>
     <p class="hint">新增紀錄時打開「每月重複」，就會出現在這裡。</p></div>
     <hr>
-    <span class="lbl">每月總預算</span>
-    <div class="crn" id="budF"><input class="fld num" id="budIn" inputmode="numeric" enterkeyhint="done" placeholder="例如 40000，不設就留空" aria-label="每月總預算"><button type="button" class="btn" id="budSave">儲存</button></div>
-    <p class="hint">所有支出加起來的上限，首頁會顯示還剩多少。帳戶裡的預算是每張卡各自的上限，兩個分開算。</p>
-    <hr>
     <span class="lbl">功能開關</span>
     <div id="feats" class="feats"></div>
     <p class="hint" id="scLink" hidden>用 Siri 記帳、Apple Pay 刷卡自動記，都要在 iPhone 捷徑設定一次：<a href="shortcuts.html" style="color:var(--acc)">捷徑設定教學</a></p>
@@ -526,7 +522,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .hbud .bt{display:flex;justify-content:space-between;gap:8px;color:var(--heroMute)}.hbud .bt b{color:var(--heroInk);font-weight:700}
 .hbud .bar{display:block;height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:6px;overflow:hidden}.hbud .bar i{display:block;height:100%;border-radius:99px;background:var(--heroInk)}
 .hbud.over .bar i{background:#ffd27a}.hbud .set{color:var(--heroMute);text-decoration:underline;text-underline-offset:3px}
-.tline{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}.tline b{font-weight:700}.tline small{grid-column:1/-1;color:var(--mute);font-size:13px}.tline.bad small,.tline.bad b{color:var(--warn)}.tbtns{display:flex;gap:8px;margin-top:10px}.tbtns .btn{flex:1}
+.tline{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}.tline b{font-weight:700}.tline small{grid-column:1/-1;color:var(--mute);font-size:13px}.tline.bad small,.tline.bad b{color:var(--warn)}.alloc .pg{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0 0}.alloc .pg i{display:block;height:100%;border-radius:4px}.alloc .m{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute)}.alloc{padding:2px 0 14px;margin-bottom:6px;border-bottom:1px solid var(--line)}.alloc .m b{color:var(--ink)}.alloc .pg i{background:var(--mute)}.alloc.bad .pg i{background:var(--warn)}.alloc small{display:block;font-size:13px;margin-top:6px;color:var(--mute)}.alloc.bad small{color:var(--warn)}.tbtns{display:flex;gap:8px;margin-top:10px}.tbtns .btn{flex:1}
 .crn{display:flex;gap:8px;margin:6px 0 12px}.crn .fld{flex:1 1 auto;min-width:0;width:auto}.crn .btn{flex:0 0 auto;width:auto;min-width:0;padding:0 22px}
 .grps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.grps button{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px}.grps button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sws{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:6px 0 10px}
@@ -941,26 +937,28 @@ function drawTags(){$('tagWrap').hidden=!F('tags');if(!F('tags'))return;const l=
   l.sort((a,b)=>(trip&&b.tag===trip.tag)-(trip&&a.tag===trip.tag)||b.last.localeCompare(a.last));
   $('tagList').innerHTML=l.length?l.map(o=>{const d=dayN(o.first,o.last),live=trip&&trip.tag===o.tag;return `<div class="tagi${live?' on':''}"><div class="tagh"><button type="button" data-tag="${esc(o.tag)}"><span>#${esc(o.tag)}${live?'<i class="live">進行中</i>':''}</span><b>${money(o.out)}</b><small>${o.empty?'還沒有紀錄，新增紀錄時會自動加上 #'+esc(o.tag):`${mdStr(new Date(o.first+'T00:00:00'))}${o.last!==o.first?'–'+mdStr(new Date(o.last+'T00:00:00')):''} · ${d} 天 · ${o.n} 筆${d>1?' · 日均 '+money(o.out/d):''}`}</small></button><button type="button" class="more" data-tmore="${esc(o.tag)}" aria-label="管理 #${esc(o.tag)}" aria-expanded="${tagOpen===o.tag}">⋯</button></div>${spLine(o.tag)}${tagOpen===o.tag?`<div class="taga">${live?`<button type="button" class="btn" data-tend>結束</button>`:`<button type="button" class="btn" data-tstart="${esc(o.tag)}">設為進行中</button>`}<button type="button" class="btn" data-tsplit="${esc(o.tag)}">旅伴分帳</button><button type="button" class="btn" data-tren="${esc(o.tag)}">改名</button><button type="button" class="btn${tagDel===o.tag?' arm':''}" data-tdel="${esc(o.tag)}">${tagDel===o.tag?(o.n||splits.some(x=>x.tag===o.tag)?'再按一次：'+(o.n?o.n+' 筆紀錄拿掉標籤':'')+(splits.some(x=>x.tag===o.tag)?(o.n?'、':'')+'分帳一起刪除':''):'再按一次刪除'):'刪除'}</button></div>`:''}</div>`}).join(''):'<p class="empty">還沒有旅行或專案。在下面輸入名稱按「開始」，或記帳時在備註打 #北海道 這樣的字。</p>'}
 function budTotal(){const p=server&&server.prefs;return (p&&Number(p.budget))||Number(LS.get('budget',0))||0}
-$('hBud').onclick=()=>{openSettings();setTimeout(()=>{const f=$('budIn');f.scrollIntoView({block:'center'});f.focus()},250)};
-async function saveBud(){const v=Math.max(0,Math.round(numv($('budIn').value)||0));LS.set('budget',v);server.prefs={...(server.prefs||{}),budget:v};LS.set('cache',server);render();$('budIn').blur();toast(v?'每月總預算設為 '+money(v):'已取消每月總預算');
-  try{const j=await api({action:'prefs',budget:v});if(j&&j.prefs){server.prefs=j.prefs;LS.set('cache',server)}}catch(err){}}
-$('budSave').onclick=saveBud;$('budIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveBud()}});
+$('hBud').onclick=()=>goBudget(!budTotal());
+let totEditing=false;
+function allocLine(sum,what){const B=budTotal();if(!sum)return '';
+  if(!B)return `<div class="alloc"><div class="m num"><span>${what}預算加起來 <b>${money(sum)}</b></span><span>還沒設總預算</span></div></div>`;
+  const pc=Math.min(100,sum/B*100),over=sum>B,msg=over?`超過總預算 ${money(sum-B)}：每個${what==='分類'?'分類都花':'帳戶都刷'}到上限，就會超過總預算`:sum===B?'剛好分配完總預算':`在總預算內，還有 ${money(B-sum)} 沒分配`;
+  return `<div class="alloc${over?' bad':''}"><div class="m num"><span>${what}預算加起來</span><span><b>${money(sum)}</b> / 總預算 ${money(B)}</span></div><div class="pg"><i style="width:${pc}%"></i></div><small>${msg}</small></div>`}
 function renderTotal(s){const B=budTotal(),out=s.out,C=cats.filter(c=>c.kind==='out').reduce((a,c)=>a+(Number(c.budget)||0),0),A=Object.values(budgets).reduce((a,b)=>a+(Number(b)||0),0);
-  const line=(lbl,v,ok,msg)=>`<div class="tline${ok?'':' bad'}"><span>${lbl}</span><b class="num">${money(v)}</b><small>${msg}</small></div>`;
+  $('totEdit').textContent=totEditing?'取消':B?'修改':'';$('totEdit').hidden=!B&&!totEditing;
   let h='';
-  if(B){const left=B-out,pc=Math.min(100,out/B*100),cls=left<0?'over':pc>=80?'warn':'';
-    h+=`<div class="bd ${cls}" style="border:0;padding-top:0"><div class="pg"><i style="width:${pc}%"></i></div><div class="m num"><span>已花 ${money(out)} / ${money(B)}</span><span class="r">${left>=0?'剩 '+money(left):'超支 '+money(-left)}</span></div></div>`;
-    if(C)h+=line('分類預算加起來',C,C<=B,C<=B?`在總預算內，還有 ${money(B-C)} 留給沒設預算的分類`:`比總預算多 ${money(C-B)}，每個分類都花到上限就會超過總預算`);
-    if(A)h+=line('帳戶預算加起來',A,A<=B,A<=B?'在總預算內':`比總預算多 ${money(A-B)}，每張卡都刷到上限就會超過總預算`);
-    if(C&&A)h+=`<p class="sub" style="margin:8px 0 0">分類和帳戶是同一筆錢的兩種分法（買什麼、用哪張卡），所以各自跟總預算比，不用加在一起。</p>`;
-    if(!C&&!A)h+=`<p class="sub" style="margin:8px 0 0">想更細，可以在下面幫分類或每張卡設上限，這裡會告訴你加起來有沒有超過總預算。</p>`}
+  if(totEditing)h=`<p class="sub" style="margin:0 0 8px">所有支出加起來的上限。不想設就留空。</p><div class="crn" style="margin:0"><input class="fld num" id="totIn" inputmode="numeric" enterkeyhint="done" value="${B||''}" placeholder="例如 40000" aria-label="每月總預算"><button type="button" class="btn pri" id="totSave">儲存</button></div>`;
+  else if(B){const left=B-out,pc=Math.min(100,out/B*100),cls=left<0?'over':pc>=80?'warn':'';
+    h=`<div class="bd ${cls}" style="border:0;padding:0"><div class="pg"><i style="width:${pc}%"></i></div><div class="m num"><span>已花 ${money(out)} / ${money(B)}</span><span class="r">${left>=0?'剩 '+money(left):'超支 '+money(-left)}</span></div></div>`}
   else{const sug=Math.max(C,A);
-    h+=`<p class="sub" style="margin:0 0 8px">設一個「所有支出加起來」的上限，首頁會顯示還剩多少。</p>`;
-    if(C)h+=line('分類預算加起來',C,true,'');if(A)h+=line('帳戶預算加起來',A,true,'');
-    h+=`<div class="tbtns">${sug?`<button type="button" class="btn pri" data-tsug="${sug}">設為 ${money(sug)}</button>`:''}<button type="button" class="btn${sug?'':' pri'}" id="totSet">${sug?'自己設定':'設定每月總預算'}</button></div>`}
-  $('totBody').innerHTML=h}
-$('totEdit').onclick=()=>$('hBud').onclick();
-$('totBody').addEventListener('click',e=>{const sg=e.target.closest('[data-tsug]');if(sg){$('budIn').value=sg.dataset.tsug;saveBud();return}if(e.target.closest('#totSet'))$('hBud').onclick()});
+    h=`<p class="sub" style="margin:0 0 10px">設一個「所有支出加起來」的上限，首頁會顯示還剩多少；下面的分類和帳戶預算也會告訴你加起來有沒有超過。</p><div class="tbtns">${sug?`<button type="button" class="btn pri" data-tsug="${sug}">設為 ${money(sug)}</button>`:''}<button type="button" class="btn${sug?'':' pri'}" id="totSet">${sug?'自己設定':'設定每月總預算'}</button></div>${sug?`<p class="sub" style="margin:8px 0 0">${money(sug)} 是你${C>=A?'分類':'帳戶'}預算加起來的金額。</p>`:''}`}
+  $('totBody').innerHTML=h;if(totEditing)setTimeout(()=>{const i=$('totIn');if(i&&document.activeElement!==i)i.focus()},50)}
+async function saveBud(v){v=Math.max(0,Math.round(v||0));LS.set('budget',v);server.prefs={...(server.prefs||{}),budget:v};LS.set('cache',server);totEditing=false;render();toast(v?'每月總預算設為 '+money(v):'已取消每月總預算');
+  try{const j=await api({action:'prefs',budget:v});if(j&&j.prefs){server.prefs=j.prefs;LS.set('cache',server)}}catch(err){}}
+function goBudget(edit){bmode='bud';$('bmBud').setAttribute('aria-pressed','true');$('bmBal').setAttribute('aria-pressed','false');totEditing=!!edit;location.hash='budget';render();setTimeout(()=>$('totWrap').scrollIntoView({behavior:'smooth',block:'start'}),60)}
+$('totEdit').onclick=()=>{totEditing=!totEditing;render()};
+$('totBody').addEventListener('click',e=>{const sg=e.target.closest('[data-tsug]');if(sg){saveBud(+sg.dataset.tsug);return}
+  if(e.target.closest('#totSet')){totEditing=true;render();return}if(e.target.closest('#totSave'))saveBud(numv($('totIn').value)||0)});
+$('totBody').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='totIn'){e.preventDefault();saveBud(numv(e.target.value)||0)}});
 function homeTrips(){if(!F('tags'))return '';const st=tagStats(),seen=new Set(),l=[];
   const add=t=>{if(t&&!seen.has(t)){seen.add(t);l.push(t)}};if(trip)add(trip.tag);
   const act=t=>{let d='';for(const x of splits)if(x.tag===t&&x.date>d)d=x.date;const o=st.find(o=>o.tag===t);return o&&o.last>d?o.last:d};
@@ -1132,7 +1130,7 @@ $('bmBal').onclick=()=>{bmode='bal';$('bmBal').setAttribute('aria-pressed','true
 $('bmBud').onclick=()=>{bmode='bud';$('bmBud').setAttribute('aria-pressed','true');$('bmBal').setAttribute('aria-pressed','false');render()};
 $('balBody').addEventListener('click',e=>{const r=e.target.closest('[data-ba]');if(!r)return;q=r.dataset.ba;$('q').value=q;filt='all';$('fChips').querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.f==='all'));location.hash='list'});
 function renderCatBudget(s){const set=cats.filter(c=>c.kind==='out'&&c.budget>0),rest=cats.filter(c=>c.kind==='out'&&!(c.budget>0));
-  $('cbBody').innerHTML=(set.length?'':'<p class="empty">還沒有分類預算，例如「餐飲每月 8,000」。</p>')+set.map(c=>{const b=c.budget,sp=s.byCat[c.name]||0,pct=sp/b*100,cls=pct>=100?'over':pct>=80?'warn':'';
+  $('cbBody').innerHTML=allocLine(set.reduce((a,c)=>a+(Number(c.budget)||0),0),'分類')+(set.length?'':'<p class="empty">還沒有分類預算，例如「餐飲每月 8,000」。</p>')+set.map(c=>{const b=c.budget,sp=s.byCat[c.name]||0,pct=sp/b*100,cls=pct>=100?'over':pct>=80?'warn':'';
     return `<div class="bd ${cls}"><div class="h"><b class="an"><span class="ci" style="background:${col(c.name)}">${svgI(catIcon(c.name))}</span>${esc(c.name)}</b><button data-cb="${esc(c.name)}">修改</button></div><div class="pg"><i style="width:${Math.min(100,pct)}%"></i></div><div class="m num"><span>已花 ${money(sp)} / ${money(b)}</span><span class="r">${sp>b?'超支 '+money(sp-b):'剩 '+money(b-sp)}</span></div></div>`}).join('')+
     (rest.length||set.length?`<form class="addb" id="addCB"><select class="fld" aria-label="分類">${cats.filter(c=>c.kind==='out').map(c=>`<option>${esc(c.name)}</option>`).join('')}</select><input class="fld num" inputmode="numeric" placeholder="每月金額" aria-label="每月預算（填 0 取消）"><button class="btn pri">設定分類預算</button></form>`:'')}
 $('cbBody').addEventListener('click',e=>{const b=e.target.closest('[data-cb]');if(!b)return;const f=$('addCB');f.querySelector('select').value=b.dataset.cb;f.querySelector('input').value=String(cats.find(c=>c.name===b.dataset.cb).budget||'');f.querySelector('input').focus()});
@@ -1142,7 +1140,7 @@ function renderBudget(s){
   s=s||sums(tx.filter(inMonth));
   const order=ALLACC.filter(a=>budgets[a]>0||editBudget===a);const rest=ALLACC.filter(a=>!(budgets[a]>0)&&editBudget!==a);
   const addRow=rest.length?`<form class="addb" id="addB"><select class="fld" aria-label="帳戶">${rest.map(a=>`<option>${esc(a)}</option>`).join('')}</select><input class="fld num" inputmode="numeric" placeholder="每月預算" aria-label="每月預算"><button class="btn pri">新增預算</button></form>`:'';
-  $('bBody').innerHTML=(order.length?'':'<p class="empty">還沒有設定預算。通常設在信用卡上，控制每月刷多少。</p>')+order.map(a=>{
+  $('bBody').innerHTML=allocLine(order.reduce((a,x)=>a+(Number(budgets[x])||0),0),'帳戶')+(order.length?'':'<p class="empty">還沒有設定預算。通常設在信用卡上，控制每月刷多少。</p>')+order.map(a=>{
     const b=Number(budgets[a])||0,sp=s.byAcc[a]||0;
     const pct=b?sp/b*100:0,cls=b?(pct>=100?'over':pct>=80?'warn':''):'';
     const ed=editBudget===a;
@@ -1306,7 +1304,7 @@ function connUI(){const g=cfg&&cfg.g,legacy=!!cfg&&!g;
   $('gOk').hidden=!(g&&cfg.sheet&&!needLogin);$('gMore').hidden=$('gOk').hidden;$('gEmail').textContent=g?cfg.email:'';$('gAv').textContent=g?(cfg.email||'?').slice(0,1).toUpperCase():'';$('gSheet').href=g&&cfg.sheetUrl||'#';
   $('connOk').hidden=!legacy||toG}
 let toG=false;
-function openSettings(){$('budIn').value=budTotal()||'';drawThemes();drawFeats();drawRules();connUI();status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
+function openSettings(){drawThemes();drawFeats();drawRules();connUI();status();$('setScrim').hidden=false;document.body.style.overflow='hidden'}
 function closeSettings(){$('setScrim').hidden=true;document.body.style.overflow=''}
 $('gear').onclick=openSettings;
 $('toGoogle').onclick=()=>{toG=true;connUI();toast('登入後選「我已經有記帳表」，挑你現在這一份，資料就會接過去')};
