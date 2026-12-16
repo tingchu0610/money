@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v64">
+<meta name="build" content="ledger-v65">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -170,7 +170,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 .spf{display:grid;gap:8px;margin-bottom:14px}.spl{flex:none;font-size:14px;color:var(--mute)}
 .spsum{margin:4px 0 12px}
 .spp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.spp>span:nth-child(2){display:grid}.spp small{color:var(--mute);font-size:12px}.spp .pos{color:var(--grow);font-weight:700}.spp .neg{color:var(--acc);font-weight:700}
-.spset{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.spset .btn{height:34px;font-size:13px;padding:0 12px}.spft{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}.spft i{font-style:normal;color:var(--mute);margin:0 2px}
+.spask{padding:4px 0 12px}.spask p{margin:0 0 8px;font-size:14px}.spask .chips{margin-bottom:6px}.spask .lnk{font-size:13px;color:var(--mute);padding:4px 0}.spset{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.spset .btn{height:34px;font-size:13px;padding:0 12px}.spft{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}.spft i{font-style:normal;color:var(--mute);margin:0 2px}
 .spit{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:15px}.spit small{display:block;color:var(--mute);font-size:12px}.spit button{border:0;background:none;color:var(--mute);font-size:14px;min-height:40px}.spit button.arm{color:var(--acc);font-weight:700}
 .spcu{display:grid;grid-template-columns:5em minmax(0,1fr);gap:6px 8px;align-items:center;font-size:14px}.spcu .fld{height:40px}
 .tagl{display:grid;gap:8px}.htrh{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;min-height:40px;text-align:left;font-size:15px;color:var(--ink)}.htrh>b{font:var(--hw) 17px/1.2 var(--hf);flex:none}.htrh span{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden}.htrh span b{color:var(--ink)}.htrh .live{font-style:normal;font-size:11px;font-weight:700;color:var(--accInk);background:var(--acc);border-radius:999px;padding:1px 8px}.htrh[aria-expanded=true] span{visibility:hidden}.htrh .chev{font-style:normal;color:var(--mute);font-size:20px;transition:transform .2s}.htrh[aria-expanded=true] .chev{transform:rotate(90deg)}.htra{display:block;margin-top:10px;font-size:14px;color:var(--acc);text-decoration:none;text-align:right}.tagi{background:var(--sel);border-radius:12px}.tagi.on{box-shadow:0 0 0 2px var(--acc)}.tagi .tagh{display:flex;align-items:stretch}.tagi .tagh>button:first-child{flex:1}.tagi .more{flex:none;width:48px;border:0;background:none;color:var(--mute);font-size:20px}
@@ -863,7 +863,8 @@ function drawSplit(){if(!spTag)return;const ppl=spPeople(spTag),c=splitCalc(spTa
   $('spMode').textContent=spCustom?'改成平分':'改成自訂金額';$('spCustom').hidden=!spCustom;
   if(spCustom){const old={};$('spCustom').querySelectorAll('input').forEach(i=>old[i.dataset.cu]=i.value);$('spCustom').innerHTML='<div class="spcu">'+spAmong.map(p=>`<span>${esc(p)}</span><input class="fld num" inputmode="decimal" data-cu="${esc(p)}" value="${esc(old[p]||'')}" placeholder="0">`).join('')+'</div>'}
   const me=c.net[ME]||0,mine=c.pay.filter(x=>x.from===ME||x.to===ME),other=c.pay.filter(x=>x.from!==ME&&x.to!==ME);
-  const row=x=>`<div class="spset"><span class="spft">${av(x.from,'sm')} <span>${esc(x.from)}</span> <i>→</i> ${av(x.to,'sm')} <span>${esc(x.to)}</span></span><b class="num">${money(x.amt)}</b><button type="button" class="btn" data-settle2="${esc(x.from)}|${esc(x.to)}|${x.amt}">已還</button></div>`;
+  const row=x=>{const k=x.from+'|'+x.to+'|'+x.amt,ask=spAsk===k&&(x.from===ME||x.to===ME),inMe=x.to===ME;
+    return `<div class="spset"><span class="spft">${av(x.from,'sm')} <span>${esc(x.from)}</span> <i>→</i> ${av(x.to,'sm')} <span>${esc(x.to)}</span></span><b class="num">${money(x.amt)}</b><button type="button" class="btn" data-settle2="${esc(k)}">${ask?'取消':'已還'}</button></div>${ask?`<div class="spask"><p>${inMe?esc(x.from)+' 還你 '+money(x.amt)+'，錢收到哪裡？':'你還給 '+esc(x.to)+' '+money(x.amt)+'，從哪裡付的？'}</p><div class="chips">${accounts.filter(a=>!isLoan(a)&&a.group!=='投資・貸款'&&(!inMe||a.group!=='信用卡')).sort((a,b)=>(a.group==='信用卡')-(b.group==='信用卡')).map(a=>a.name).map(a=>`<button type="button" class="chip" data-spacc="${esc(a)}">${esc(a)}</button>`).join('')}</div><button type="button" class="lnk" data-spacc="">只記已還，不記進我的帳</button><p class="hint" style="margin:6px 0 0">${inMe?'會記成 #'+esc(spTag)+' 的退款，你這趟的花費就只剩你自己那份。':'會記成 #'+esc(spTag)+' 的支出，算進你這趟的花費。'}</p></div>`:''}`};
   $('spSum').innerHTML=ppl.length<2?'<div class="spcard"><p class="hint" style="margin:0">先按上面的 <b>＋</b> 加入一起旅行的人，再記共同花費。</p></div>':
     !c.items.length?'<div class="spcard"><p class="hint" style="margin:0">還沒有共同花費。按下面的按鈕記第一筆。</p></div>':
     `<div class="spcard spsum"><div class="sphl"><span>${me>0.5?'大家要還你':me<-0.5?'你要還別人':'你'}</span><b class="${me>0.5?'pos':me<-0.5?'neg':''}">${Math.abs(me)>0.5?money(Math.abs(me)):'已結清'}</b><small>共同花費共 ${money(c.total)}，${ppl.length} 個人</small></div>
@@ -928,8 +929,16 @@ $('spForm').addEventListener('submit',e=>{e.preventDefault();const amt=numv($('s
     if(Math.abs(sum-amt)>0.01){toast('自訂金額加起來是 '+sum+'，要等於 '+amt);return}}
   const x={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),tag:spTag,date:$('spDate').value||todayStr(),item:$('spItem').value.trim(),amt,cur,rate:cur==='TWD'?1:(rates[cur]||1),payer:$('spPayer').value,among:shares?Object.keys(shares):[...spAmong],shares,kind:'exp',ts:Date.now()};
   $('spCustom').innerHTML='';$('spForm').hidden=true;queue({op:'split',s:x});$('spItem').value='';$('spAmt').value='';toast('已記下 '+(x.item||'共同花費')+' '+fxAmt(amt,cur))});
-$('spSum').addEventListener('click',e=>{const b=e.target.closest('[data-settle2]');if(!b)return;const [from,to,a]=b.dataset.settle2.split('|');
-  queue({op:'split',s:{id:'s'+Date.now().toString(36),tag:spTag,date:todayStr(),item:'還款',amt:+a,cur:'TWD',rate:1,payer:from,among:[to],shares:null,kind:'settle',ts:Date.now()}});toast(from+' 還了 '+to+' '+money(+a))});
+let spAsk=null;
+function spSettle(from,to,a,acc){queue({op:'split',s:{id:'s'+Date.now().toString(36),tag:spTag,date:todayStr(),item:'還款',amt:+a,cur:'TWD',rate:1,payer:from,among:[to],shares:null,kind:'settle',ts:Date.now()}});
+  let msg=from+' 還了 '+to+' '+money(+a);
+  if(acc){const cur=curOf(acc),rate=cur==='TWD'?1:(rates[cur]||1),amt=cur==='TWD'?+a:Math.round(+a/rate*100)/100,inMe=to===ME,c=cats.some(x=>x.name==='旅遊'&&x.kind==='out')?'旅遊':(OUT.includes('其他')?'其他':OUT[0]);
+    queue({op:'upsert',tx:{id:newId(),kind:'out',date:todayStr(),amt:inMe?-amt:amt,cat:c,acc,note:(inMe?from+' 還我':'還給 '+to)+' #'+spTag,ts:Date.now(),to:'',fee:0,review:false,split:0,cur,rate}});
+    msg+=inMe?'，已記進「'+acc+'」（退款）':'，已從「'+acc+'」記一筆支出'}
+  spAsk=null;toast(msg)}
+$('spSum').addEventListener('click',e=>{const ac=e.target.closest('[data-spacc]');if(ac&&spAsk){const [from,to,a]=spAsk.split('|');spSettle(from,to,a,ac.dataset.spacc);return}
+  const b=e.target.closest('[data-settle2]');if(!b)return;const k=b.dataset.settle2,[from,to,a]=k.split('|');
+  if(from===ME||to===ME){spAsk=spAsk===k?null:k;drawSplit();return}spSettle(from,to,a,'')});
 $('spList').addEventListener('click',e=>{const b=e.target.closest('[data-spdel]');if(!b)return;const id=b.dataset.spdel;if(spDel!==id){spDel=id;drawSplit();return}spDel=null;queue({op:'splitDelete',id});toast('已刪除')});
 
 let tagOpen=null,tagDel=null;
