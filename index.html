@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v67">
+<meta name="build" content="ledger-v68">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -88,7 +88,7 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 <!-- HOME -->
 <style>
 .hero{position:relative;overflow:hidden;background:var(--hero);color:var(--heroInk);border-radius:22px;padding:20px 20px 18px;margin-bottom:16px}
-.hero svg.ct{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.35;color:var(--deco)}
+
 .hero small{display:block;font-size:14px;color:var(--heroMute);position:relative}
 .hero .big{position:relative;font:var(--nw) 44px/1.05 var(--nf);margin:4px 0 14px;letter-spacing:-.02em}
 .hero .row{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -113,7 +113,6 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
   <div id="revNote"></div>
   <div id="billNote"></div>
   <div class="hero">
-    <svg class="ct" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M220 210c10-60 60-80 110-70s70-30 80-60"/><path d="M250 210c10-45 50-60 90-52s60-25 70-50"/><path d="M285 210c8-30 35-40 65-35s45-18 55-38"/><path d="M320 210c6-18 22-24 42-21s30-10 38-24"/><path d="M180 -10c-10 40 20 60 70 55s90 15 160 0"/></g></svg>
     <small>本月支出</small>
     <div class="big num" id="hOut">$0</div>
     <button type="button" class="hbud" id="hBud"></button>
