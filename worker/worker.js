@@ -14,10 +14,10 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.2';
+const VERSION = '2026-12-17.3';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
-const TABS_V = 7;
+const TABS_V = 8;
 const SESSION_TTL = 400 * 86400;
 
 const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
@@ -41,6 +41,9 @@ const WIDTH = { [TX]: 15, [ACC]: 14, [CAT]: 5, [RULE]: 11, [RATE]: 2, [SPLIT]: 1
 // 使用者自己已經有同名、但不是我們的分頁：不動它，改用「名稱（Maneki Neko）」並記住對照（照記帳表分開記）
 const ALIAS = new Map();
 const nm = (id, t) => ((ALIAS.get(id) || {})[t]) || t;
+// 股票分頁只往下新增（appendCells 要用分頁的數字 ID），照記帳表記住
+const SHEETID = new Map();
+const aliasOf = (u, id) => (u.tabAliasBy && u.tabAliasBy[id]) || (u.tabAliasFor === id ? u.tabAlias : null) || {};
 const COL = n => String.fromCharCode(64 + n);
 const DEFAULT_ACC = [['現金', '', '現金・電子支付', '', '', 'TWD'], ['我的銀行', '', '銀行帳戶', '', '', 'TWD'], ['我的信用卡', '', '信用卡', '', '', 'TWD']];
 const DEFAULT_CAT = [['餐飲', '支出', 'meal'], ['交通', '支出', 'bus'], ['購物', '支出', 'bag'], ['居家', '支出', 'home'], ['娛樂', '支出', 'game'],
@@ -159,14 +162,27 @@ async function ensureTabs(token, id, u, env) {
   const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId,gridProperties(columnCount)))');
   const have = new Set((meta.sheets || []).map(s => s.properties.title));
   // 新的股票分頁：如果已經有同名分頁、而且標題列不是我們的，就改用別的名字，不碰使用者的那一頁
-  const al = { ...(u.tabAlias && u.tabAliasFor === id ? u.tabAlias : {}) };
+  const al = { ...aliasOf(u, id) };
+  for (const t of Object.keys(al)) if (!STOCK_TABS.includes(t)) delete al[t];
   const clash = STOCK_TABS.filter(t => !al[t] && have.has(t));
   if (clash.length) {
-    const j = await g(token, SHEETS + id + '/values:batchGet?' + clash.map(t => 'ranges=' + encodeURIComponent(rng(t, 'A1', 'B1'))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE');
-    clash.forEach((t, i) => { const row = ((j.valueRanges[i] || {}).values || [])[0] || [];
-      if (row.length && !(str(row[0]).trim() === HEAD[t][0] && str(row[1]).trim() === HEAD[t][1])) { let n = t + '（Maneki Neko）', k = 2; while (have.has(n)) n = t + '（Maneki Neko ' + k++ + '）'; al[t] = n; } });
+    // 同名分頁的前 3 列：標題列完全是我們的才算自己的；標題空白但下面有資料，也是別人的
+    const cands = [...have].filter(n => clash.some(t => n.startsWith(t + '（Maneki Neko')));
+    const look = [...clash, ...cands];
+    const j = await g(token, SHEETS + id + '/values:batchGet?' + look.map(t => 'ranges=' + encodeURIComponent(rng(t, 'A1', 'N3'))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE');
+    const rowsOf = n => ((j.valueRanges[look.indexOf(n)] || {}).values || []);
+    const ours = (n, t) => { const r = rowsOf(n)[0] || []; return HEAD[t].every((h, c) => str(r[c]).trim() === h); };
+    const empty = n => !rowsOf(n).some(r => (r || []).some(v => str(v).trim() !== ''));
+    clash.forEach(t => {
+      if (ours(t, t) || empty(t)) return;   // 是我們的，或整頁空白：直接用
+      // 之前（例如換帳本前）已經建過的別名分頁：標題完全符合就沿用，不再另建
+      const prev = cands.filter(n => n.startsWith(t + '（Maneki Neko') && ours(n, t)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
+      if (prev) { al[t] = prev; return; }
+      let n = t + '（Maneki Neko）', k = 2; while (have.has(n)) n = t + '（Maneki Neko ' + k++ + '）'; al[t] = n;
+    });
   }
-  u.tabAlias = al; u.tabAliasFor = id; ALIAS.set(id, al);
+  u.tabAliasBy = { ...(u.tabAliasBy || {}), [id]: al }; u.tabAlias = al; u.tabAliasFor = id; ALIAS.set(id, al);
+  const keys = Object.keys(u.tabAliasBy); for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete u.tabAliasBy[k];
   // 舊的表欄位不夠（例如「分類」新增了「顏色」欄）：補欄位、更新標題列
   const logical = title => Object.keys(HEAD).find(t => nm(id, t) === title);
   const narrow = (meta.sheets || []).filter(s => logical(s.properties.title) && (s.properties.gridProperties || {}).columnCount < HEAD[logical(s.properties.title)].length);
@@ -188,6 +204,11 @@ async function ensureTabs(token, id, u, env) {
     await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: missing.map(t => ({ addSheet: { properties: { title: nm(id, t), gridProperties: { frozenRowCount: 1 } } } })) }) });
     await seed(token, id, missing);
   }
+  // 股票分頁的數字 ID（只往下新增用）
+  const meta2 = missing.length ? await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId))') : meta, sids = {};
+  for (const sh of meta2.sheets || []) { const t = logical(sh.properties.title); if (t) sids[t] = sh.properties.sheetId; }
+  u.sheetIdsBy = { ...(u.sheetIdsBy || {}), [id]: sids }; SHEETID.set(id, sids);
+  const ks = Object.keys(u.sheetIdsBy); for (const k of ks.slice(0, Math.max(0, ks.length - 20))) delete u.sheetIdsBy[k];
   u.tabs = TABS_V; u.tabsFor = id;
   await putJ(env, 'u:' + u.sub, u);
 }
@@ -232,8 +253,8 @@ async function readTabs(token, id, tabs) {
 }
 const sigOf = rows => { const a = rows.map(r => JSON.stringify(r)); while (a.length && /^\[(""|,)*\]$/.test(a[a.length - 1])) a.pop(); return a.join('\n'); };
 /** 讀整份記帳表，記下每個分頁讀到時的樣子（寫回前用來比對有沒有被別台裝置改過） */
-async function load(token, id) {
-  const tabs = Object.keys(HEAD), got = await readTabs(token, id, tabs);
+async function load(token, id, only) {
+  const tabs = only || Object.keys(HEAD), got = await readTabs(token, id, tabs);
   const m = { id, dirty: new Set(), sig: {} };
   for (const t of tabs) { m[t] = got[t]; m[t + '#'] = got[t].length; m.sig[t] = sigOf(got[t]); }
   return m;
@@ -245,9 +266,23 @@ async function changedSince(token, m) {
   return tabs.some(t => sigOf(now[t]) !== m.sig[t]);
 }
 /** 一次送出：改過的分頁整段覆寫，多出來的尾列一起寫成空白（同一個請求，不會只做一半） */
+const cellV = v => v === '' || v === undefined || v === null ? {} : typeof v === 'number' ? { userEnteredValue: { numberValue: v } } : { userEnteredValue: { stringValue: String(v) } };
 async function save(token, m) {
-  if (!m.dirty.size) return;
-  const data = [];
+  // 股票分頁：只往下新增（同一個請求一起成功或一起失敗），不整頁覆寫，兩台同時寫也不會互相蓋掉
+  const app = Object.entries(m.app || {}).filter(([, rows]) => rows.length);
+  if (app.length) {
+    const sids = SHEETID.get(m.id) || {};
+    if (app.some(([t]) => sids[t] === undefined)) throw new AppError('busy', 409, '記帳表正在更新，等一下會自動再送');
+    // 先寫明細和異動，版本列最後（版本列沒寫進去，前面的列也不會被算進去）
+    const order = [HOLD, SADJ, VAL, STK];
+    app.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    await g(token, SHEETS + m.id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: app.map(([t, rows]) => ({ appendCells: { sheetId: sids[t], fields: 'userEnteredValue', rows: rows.map(r => ({ values: r.map(cellV) })) } })) }) });
+    for (const [t, rows] of app) m[t].push(...rows);
+    m.app = {}; m.appended = true;
+  }
+  const cells = m.cells || []; m.cells = [];
+  if (!m.dirty.size && !cells.length) return;
+  const data = cells.filter(c => !m.dirty.has(c.t)).map(c => ({ range: rng(nm(m.id, c.t), 'A' + (c.i + 2), COL(WIDTH[c.t]) + (c.i + 2)), values: [m[c.t][c.i].map(v => v === undefined || v === null ? '' : v)] }));
   for (const t of m.dirty) {
     const rows = m[t].map(r => r.map(v => v === undefined || v === null ? '' : v));
     for (let k = rows.length; k < m[t + '#']; k++) rows.push(Array(WIDTH[t]).fill(''));
@@ -257,13 +292,15 @@ async function save(token, m) {
   for (const t of m.dirty) { m[t + '#'] = m[t].length; m.sig[t] = sigOf(m[t]); }
   m.dirty.clear();
 }
+const addRow = (m, t, row) => { ((m.app = m.app || {})[t] = m.app[t] || []).push(row); };
+const setRow = (m, t, i) => { (m.cells = m.cells || []).push({ t, i }); };
 /** 讀 → 套用 → 確認沒被別人改過 → 寫。別台裝置剛好同時寫，就重讀重套；連續 3 次都撞到，就先不寫，讓 App 留著稍後再送 */
-async function withSheet(token, id, apply) {
+async function withSheet(token, id, apply, only) {
   for (let k = 0; k < 3; k++) {
-    const m = await load(token, id);
+    const m = await load(token, id, only);
     const res = await apply(m);
     listTx(m);   // 沒有 id 的列先補上 id，一起比對、一起寫
-    if (!m.dirty.size || !(await changedSince(token, m))) return { m, res };
+    if ((!m.dirty.size && !Object.values(m.app || {}).some(x => x.length) && !(m.cells || []).length) || !(await changedSince(token, m))) return { m, res };
   }
   throw new AppError('busy', 409, '另一台裝置正在同步，等一下會自動再送');
 }
@@ -305,10 +342,17 @@ function listSplits(m) {
   });
 }
 function listMembers(m) { const o = {}; m[MEM].forEach(r => { const t = str(r[0]).trim(); if (t) o[t] = names(r[1]); }); return o; }
+/** 回給 App 的估值歷史只要：每一版每個月（台北）最後一筆，加上最近 5 筆。完整的還在試算表裡 */
+function thinStock(st) {
+  const keep = new Set(), by = {};
+  st.val.forEach((x, i) => { (by[x.hid] = by[x.hid] || []).push(i); });
+  for (const idx of Object.values(by)) { const mon = {}; for (const i of idx) mon[localDate('Asia/Taipei', Date.parse(st.val[i].at)).slice(0, 7)] = i; for (const i of Object.values(mon)) keep.add(i); for (const i of idx.slice(-5)) keep.add(i); }
+  return { ...st, val: st.val.filter((x, i) => keep.has(i)) };
+}
 function snapshot(m, u) {
   return { ok: true, tx: listTx(m), accounts: listAccounts(m), rates: listRates(m), categories: listCats(m), rules: listRules(m), splits: listSplits(m), members: listMembers(m),
     backup: { on: !!(u.backup && u.backup.on), last: (u.backup && u.backup.last) || '' }, prefs: { budget: (u.prefs && u.prefs.budget) || 0, noTrips: !!(u.prefs && u.prefs.noTrips) },
-    stock: listStock(m), features: FEATURES };
+    stock: thinStock(listStock(m)), features: FEATURES };
 }
 
 /* ---------- 股票與 ETF ---------- */
@@ -325,31 +369,40 @@ function mulFix(...xs) {
   const den = 10n ** BigInt(sc), q = p * 100n / den, rem = p * 100n % den;   // 取到分，四捨五入
   return Number(q + (rem * 2n >= den ? 1n : 0n)) / 100;
 }
+/* 版本是一條鏈：照「寫進表的先後」，每一版的上一版ID 必須是當時的最後一版才算數。
+   兩台同時用同一個基準，先寫進去的有效，後面那份（連同它的明細、交割）都不算。估值照生效時間排。 */
 function listStock(m) {
-  const v = m[STK].filter(r => str(r[0]).trim()).map(r => ({ id: str(r[0]).trim(), prev: str(r[1]).trim(), pid: str(r[2]).trim() || 'main', at: str(r[3]).trim(),
-    mode: MODE_FROM[str(r[4]).trim()] || 'manual', amt: num(r[5]), cur: str(r[6]).trim() || 'TWD', rate: num(r[7]) || 1, twd: num(r[8]), hid: str(r[9]).trim(), src: str(r[10]).trim(),
-    oid: str(r[11]).trim(), status: str(r[12]).trim() || '完整', made: num(r[13]) }))
-    .sort((a, b) => a.at === b.at ? a.made - b.made : (a.at < b.at ? -1 : 1));
+  const head = {}, seen = new Set(), all = [];
+  m[STK].forEach((r, w) => { const id = str(r[0]).trim(); if (!id || seen.has(id)) return; seen.add(id);
+    const x = { id, prev: str(r[1]).trim(), pid: str(r[2]).trim() || 'main', at: str(r[3]).trim(), mode: MODE_FROM[str(r[4]).trim()] || 'manual', amt: num(r[5]), cur: str(r[6]).trim() || 'TWD',
+      rate: num(r[7]) || 1, twd: str(r[8]).trim() === '' && str(r[12]).trim() === '待補' ? 0 : num(r[8]), hid: str(r[9]).trim(), src: str(r[10]).trim(), oid: str(r[11]).trim(), status: str(r[12]).trim() || '完整', made: num(r[13]), w };
+    if (x.prev !== (head[x.pid] || '')) return; head[x.pid] = id; all.push(x); });
+  const ok = new Set(all.map(x => x.id));
+  const v = all.sort((a, b) => a.at === b.at ? a.w - b.w : (a.at < b.at ? -1 : 1));
   const h = {};
-  for (const r of m[HOLD]) { const hid = str(r[0]).trim(); if (!hid) continue;
+  for (const r of m[HOLD]) { const hid = str(r[0]).trim(); if (!hid || !ok.has(hid)) continue;
     (h[hid] = h[hid] || []).push({ id: str(r[2]).trim(), market: str(r[3]).trim(), code: str(r[4]), name: str(r[5]), cur: str(r[6]).trim() || 'TWD', shares: str(r[7]).trim(),
       avg: str(r[8]).trim(), mp: str(r[9]).trim(), mpDate: str(r[10]).trim(), mpSrc: str(r[11]).trim() }); }
-  const val = m[VAL].filter(r => str(r[1]).trim()).map(r => ({ pid: str(r[0]).trim() || 'main', at: str(r[1]).trim(), hid: str(r[2]).trim(), twd: str(r[3]).trim() === '' ? null : num(r[3]),
+  const val = m[VAL].filter(r => str(r[1]).trim() && ok.has(str(r[2]).trim())).map(r => ({ pid: str(r[0]).trim() || 'main', at: str(r[1]).trim(), hid: str(r[2]).trim(), twd: str(r[3]).trim() === '' ? null : num(r[3]),
     fx: num(r[4]) || 0, status: str(r[5]).trim(), q: str(r[6]) })).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
-  const adj = m[SADJ].filter(r => str(r[0]).trim() && str(r[8]).trim() !== '更正').map(r => ({ id: str(r[0]).trim(), vid: str(r[1]).trim(), kind: ADJ_FROM[str(r[2]).trim()] || 'settle',
-    date: dateStr(r[3]), acc: str(r[4]).trim(), cur: str(r[5]).trim() || 'TWD', amt: num(r[6]), note: str(r[7]) }));
-  return { v, h, val, adj };
+  // 更正：同一版一起寫入的「更正」列（備註欄是被更正的異動ID），或舊版直接標「更正」
+  const live = r => { const vid = str(r[1]).trim(); return vid === '' || ok.has(vid); };
+  const voided = new Set(m[SADJ].filter(r => str(r[2]).trim() === '更正' && live(r)).map(r => str(r[7]).trim()));
+  const adj = m[SADJ].filter(r => str(r[0]).trim() && ADJ_FROM[str(r[2]).trim()] && str(r[8]).trim() !== '更正' && ok.has(str(r[1]).trim()) && !voided.has(str(r[0]).trim()))
+    .map(r => ({ id: str(r[0]).trim(), vid: str(r[1]).trim(), kind: ADJ_FROM[str(r[2]).trim()], date: dateStr(r[3]), acc: str(r[4]).trim(), cur: str(r[5]).trim() || 'TWD', amt: num(r[6]), note: str(r[7]) }));
+  return { v, h, val, adj, head };
 }
-const latestStock = (st, pid) => { const l = st.v.filter(x => x.pid === (pid || 'main')); return l.length ? l.reduce((a, b) => (b.at > a.at || (b.at === a.at && b.made >= a.made)) ? b : a) : null; };
+const latestStock = (st, pid) => { const id = st.head[pid || 'main']; return id ? st.v.find(x => x.id === id) || null : null; };
+const adjAccounts = m => new Set(listStock(m).adj.map(x => x.acc));
 /** 某個帳戶到某天的餘額（原幣）：期初＋紀錄＋股票異動。拆分前用來確認拆出的金額不超過帳戶裡的錢 */
-function balanceOf(m, acc, date) {
+function balanceOf(m, acc, date, skip) {
   const a = listAccounts(m).find(x => x.name === acc); if (!a) return NaN;
   const rates = listRates(m), cur = a.currency || 'TWD'; let b = num(a.opening);
   for (const t of listTx(m)) { if (t.date > date) continue; const v = num(t.amt);
     if (t.kind === 'out' && t.acc === acc) b -= v; else if (t.kind === 'in' && t.acc === acc) b += v;
     else if (t.kind === 'xfer') { if (t.acc === acc) b -= v + num(t.fee);
       if (t.to === acc) { const tc = t.cur || 'TWD'; b += num(t.toAmt) > 0 ? num(t.toAmt) : tc === cur ? v : (rates[tc] || (tc === 'TWD' ? 1 : 0)) * v / ((cur === 'TWD' ? 1 : rates[cur]) || Infinity); } } }
-  for (const x of listStock(m).adj) if (x.acc === acc && x.date <= date) b += x.amt;
+  for (const x of listStock(m).adj) if (x.acc === acc && x.date <= date && !(skip && skip.has(x.id))) b += x.amt;
   return b;
 }
 const isLoanAcc = a => a.group === '投資・貸款' && num(a.rate) > 0 && num(a.loanPay) > 0;
@@ -359,8 +412,11 @@ function stockSave(m, op) {
   const rej = (code, msg) => { (m.rejected = m.rejected || []).push({ oid: str(op.oid), code, message: msg }); };
   const v = op.v || {}, oid = str(op.oid);
   if (!oid || !v.id || !/^[A-Za-z0-9_-]{2,40}$/.test(str(v.id))) return rej('bad_stock', '股票資料不完整');
-  if (m[STK].some(r => str(r[11]).trim() === oid || str(r[0]).trim() === str(v.id))) { op._ok = true; op._twd = num((m[STK].find(r => str(r[0]).trim() === str(v.id)) || [])[8]); return; }   // 已經寫過（回覆中斷後重送）：不重複
   const st = listStock(m), pid = str(v.pid) || 'main', cur = latestStock(st, pid);
+  // 已經寫過（回覆中斷後重送）：不重複。版本、明細、異動是同一個請求寫的，版本在就代表整組都在；但被排在後面的那份仍是衝突
+  if (m[STK].some(r => str(r[11]).trim() === oid || str(r[0]).trim() === str(v.id))) {
+    if (!st.v.some(x => x.id === str(v.id))) return rej('stock_conflict', '股票與 ETF 在另一台裝置改過了，請重新打開確認');
+    op._ok = true; op._twd = num((m[STK].find(r => str(r[0]).trim() === str(v.id)) || [])[8]); return; }
   if (str(op.base || '') !== (cur ? cur.id : '')) return rej('stock_conflict', '股票與 ETF 在另一台裝置改過了，請重新打開確認');
   const mode = ['manual', 'hold', 'archive'].includes(v.mode) ? v.mode : '';
   if (!mode) return rej('bad_stock', '不認識的計算方式');
@@ -390,21 +446,26 @@ function stockSave(m, op) {
     if (!list.length && v.confirmZero !== true) return rej('need_confirm', '要把股票市值改成 0，請確認');
   }
   const adj = Array.isArray(op.adj) ? op.adj : [], accs = listAccounts(m), adjRows = [];
+  // 更正（刪除）之前的拆分或交割：和這一版一起生效
+  const dels = (Array.isArray(op.adjDel) ? op.adjDel : []).map(str), skip = new Set(dels);
+  for (const id of dels) if (!st.adj.some(x => x.id === id)) return rej('stock_conflict', '要更正的拆分或交割已經不在了，請重新打開確認');
+  // 估值不完整（缺價或缺匯率）時不能同時動帳戶的錢：股票沒入帳，錢卻先扣了
+  if (adj.length && mode === 'hold' && status !== '完整') return rej('need_price', '還有股票缺價格或美元匯率，不能同時拆分或交割；請先補單價');
   for (const x of adj) {
-    if (/^[A-Za-z0-9_-]{2,40}$/.test(str(x.id)) && m[SADJ].some(r => str(r[0]).trim() === str(x.id))) continue;   // 已經寫過（重送）：不重複沖減、也不重新檢查
     const kind = x.kind === 'split' ? 'split' : x.kind === 'settle' ? 'settle' : '', a = accs.find(y => y.name === str(x.acc)), d = dateStr(x.date), n = dec(x.amt);
-    if (!kind || !a || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !isFinite(n) || n === 0 || decPlaces(x.amt) > 2) return rej('bad_adj', '交割或拆分的資料不完整');
+    if (!kind || !a || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !isFinite(n) || n === 0 || decPlaces(x.amt) > 2 || !/^[A-Za-z0-9_-]{2,40}$/.test(str(x.id))) return rej('bad_adj', '交割或拆分的資料不完整');
+    if (x.cur && str(x.cur) !== (a.currency || 'TWD')) return rej('adj_currency', '「' + a.name + '」的幣別是 ' + (a.currency || 'TWD') + '，和你填的不同，請重新打開確認金額');
     if (a.group === '信用卡' || isLoanAcc(a)) return rej('bad_adj', '「' + a.name + '」是信用卡或貸款，不能用來拆分或交割');
-    if (kind === 'split') { if (n > 0) return rej('bad_adj', '拆分金額不對'); const b = balanceOf(m, a.name, d); if (!(b >= -n - 0.005)) return rej('bad_adj', '「' + a.name + '」裡沒有那麼多錢可以分出來'); }
-    if (!/^[A-Za-z0-9_-]{2,40}$/.test(str(x.id)) || m[SADJ].some(r => str(r[0]).trim() === str(x.id))) continue;   // 已經寫過就不重複沖減
+    if (kind === 'split') { if (n > 0) return rej('bad_adj', '拆分金額不對'); const b = balanceOf(m, a.name, d, skip); if (!(b >= -n - 0.005)) return rej('bad_adj', '「' + a.name + '」裡沒有那麼多錢可以分出來'); }
+    if (m[SADJ].some(r => str(r[0]).trim() === str(x.id))) return rej('bad_adj', '交割或拆分的編號重複了');
     adjRows.push([str(x.id), str(v.id), ADJ_TO[kind], d, a.name, a.currency || 'TWD', n, str(x.note).slice(0, 60), '有效']);
   }
-  m[STK].push([str(v.id), cur ? cur.id : '', pid, at, MODE_TO[mode], mode === 'manual' ? amt : mode === 'archive' ? 0 : twd, mode === 'manual' ? cy : 'TWD', mode === 'hold' ? (rate || '') : rate,
+  for (const [k, id] of dels.entries()) { const t = st.adj.find(x => x.id === id); adjRows.push([str(v.id) + 'c' + k, str(v.id), '更正', t.date, t.acc, t.cur, 0, id, '有效']); }
+  for (const r of rows) addRow(m, HOLD, r);
+  for (const r of adjRows) addRow(m, SADJ, r);
+  addRow(m, STK, [str(v.id), cur ? cur.id : '', pid, at, MODE_TO[mode], mode === 'manual' ? amt : mode === 'archive' ? 0 : twd, mode === 'manual' ? cy : 'TWD', mode === 'hold' ? (rate || '') : rate,
     mode === 'hold' && status !== '完整' && !twd ? '' : twd, mode === 'hold' ? str(v.id) : '', mode === 'hold' ? '行情' : '手動', oid, status, Date.now()]);
-  m.dirty.add(STK);
-  if (rows.length) { m[HOLD].push(...rows); m.dirty.add(HOLD); }
-  if (adjRows.length) { m[SADJ].push(...adjRows); m.dirty.add(SADJ); }
-  op._ok = true; op._twd = mode === 'hold' && status !== '完整' && !twd ? 0 : twd;
+  op._ok = true; op._new = true; op._twd = mode === 'hold' && status !== '完整' && !twd ? 0 : twd;
 }
 
 /* ---------- 行情（第二階段） ----------
@@ -434,60 +495,105 @@ const isWeekday = (tz, ms) => !['Sat', 'Sun'].includes(new Intl.DateTimeFormat('
 /** 一次請求裡共用的行情讀取（同一份只讀一次） */
 function pxCtx(env) {
   const c = new Map(), get = k => { if (!c.has(k)) c.set(k, getJ(env, k).catch(() => null)); return c.get(k); };
-  return { env, days: async mk => (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [] };
+  return { env, days: async mk => (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [],
+    w: async () => (await get('px:w')) || { s: {}, t: {} } };
+}
+/* 有人持有的代號：每檔一串最近的 [日期, 開盤, 收盤]（px:w，一個值），估值只讀這一份，不用每次讀整天的全市場清單 */
+const PX_W = 80;
+/** 某一檔的價格事件（生效時間由小到大）。有追蹤序列就用序列；沒有（新加入、補登很久以前）才讀當天全市場清單 */
+async function eventsFor(ctx, id, tMin, tMax) {
+  if (id.startsWith('US:') && ctx.env && !ctx.env.MASSIVE_KEY) return [];   // 美股來源關掉時：舊快取不當成行情（手動價照常）
+  const [mk, code] = id.split(':'), out = [], push = (d, o, c) => { if (o > 0) out.push({ at: evAt(mk, d, 'o'), p: o, d, s: 'o' }); if (c > 0) out.push({ at: evAt(mk, d, 'c'), p: c, d, s: 'c' }); };
+  const w = await ctx.w(), ser = w.s && w.s[id];
+  if (ser && ser.length && (ser.length >= PX_W || evAt(mk, ser[0][0], 'o') <= tMin)) { for (const [d, o, c] of ser) push(d, o, c); return out; }
+  const days = await ctx.days(mk); let a = days.findIndex(d => evAt(mk, d, 'o') > tMin); if (a < 0) a = days.length; a = Math.max(0, a - 12);
+  let b = days.findIndex(d => evAt(mk, d, 'o') > tMax); if (b < 0) b = days.length;
+  for (const d of days.slice(a, Math.min(b, a + 80))) { const f = await ctx.day(mk, d), q = f && f.q && f.q[code]; if (q) push(d, q[0], q[1]); }
+  return out;
 }
 const pnum = v => { const n = Number(str(v).replace(/,/g, '')); return isFinite(n) && n > 0 ? n : 0; };
-/** 某檔股票在某個時間點的最後一筆價格（只往前找，最多找 12 個交易日） */
-async function priceAt(ctx, id, t) {
-  const [mk, code] = id.split(':'), days = await ctx.days(mk); let n = 0;
-  for (let i = days.length - 1; i >= 0 && n < 12; i--) {
-    const d = days[i]; if (evAt(mk, d, 'o') > t) continue; n++;
-    const f = await ctx.day(mk, d), q = f && f.q && f.q[code]; if (!q) continue;
-    if (q[1] > 0 && evAt(mk, d, 'c') <= t) return { p: q[1], at: evAt(mk, d, 'c'), d, s: 'c', name: q[2] || '' };
-    if (q[0] > 0) return { p: q[0], at: evAt(mk, d, 'o'), d, s: 'o', name: q[2] || '' };
-  }
-  return null;
-}
+/** 某檔股票在某個時間點的最後一筆價格（只往前找） */
+async function priceAt(ctx, id, t) { const ev = await eventsFor(ctx, id, t, t); let p = null; for (const e of ev) if (e.at <= t) p = e; return p; }
 async function fxAt(ctx, t) { const h = await ctx.fx(); for (let i = h.length - 1; i >= 0; i--) if (fxAtT(h[i][0]) <= t) return { r: h[i][1], d: h[i][0], at: fxAtT(h[i][0]) }; return null; }
-/** 依某一版股數，算某個時間點的台幣市值。任何一檔沒有價格（或美股沒有匯率）就是「待補」，不拿少一檔的合計當市值 */
-async function valueHold(ctx, list, t) {
-  let sum = 0, miss = [], fx = null, q = [];
-  for (const x of list) {
-    const id = str(x.id).toUpperCase(); if (!SYM_RE.test(id)) { miss.push(id); continue; }
-    const mk = id.split(':')[0], code = id.split(':')[1], sh = str(x.shares).trim();
-    let px = await priceAt(ctx, id, t);
-    const mp = str(x.mp).trim(), mpAt = mp ? zonedISO(dateStr(x.mpDate) || t.slice(0, 10), '00:00', 'Asia/Taipei') : '';
-    if (mp && pnum(mp) && (!px || px.at < mpAt)) px = { p: mp, at: mpAt, s: 'm' };   // 手動價比最後的行情新：用手動價
-    if (!px) { miss.push(code); continue; }
-    let v;
-    if (mk === 'US') { fx = fx || await fxAt(ctx, t); if (!fx) { miss.push('USD'); continue; } v = mulFix(sh, str(px.p), str(fx.r)); }
-    else v = mulFix(sh, str(px.p));
-    if (!isFinite(v)) { miss.push(code); continue; }
-    sum += v; q.push(code + '=' + px.p + (px.s === 'm' ? '手動' : px.s === 'c' ? '收' + px.d.slice(5) : '開' + px.d.slice(5)));
-  }
-  const ok = !miss.length;
-  return { twd: ok ? r2(sum) : null, status: ok ? '完整' : '待補', rate: fx ? fx.r : 0, q: (ok ? '' : '缺 ' + [...new Set(miss)].join('、') + '；') + q.join(' '), miss };
+/** 一版持股在多個時間點的台幣市值（預覽、儲存、補歷史都用這一個，規則才會一致）
+ *  價格：該時點之前最後一筆行情。手動價從盤點時點（verAt）起生效，之後有更新的行情才換成行情。
+ *  美元匯率：該時點之前最近的央行收盤匯率（10 天內）；沒有時，只有「今天」的估值可以用帳本的 USD 匯率，過去的不用今天的匯率補。
+ *  任何一檔缺價或缺匯率就是「待補」，不拿少一檔的合計當市值。 */
+async function evalTimes(ctx, list, times, verAt, ledgerUsd) {
+  times = [...times].sort(); if (!times.length) return [];
+  const tMin = times[0], tMax = times[times.length - 1], hs = [];
+  for (const x of list) { const id = str(x.id).toUpperCase(); hs.push({ x, id, ok: SYM_RE.test(id), ev: SYM_RE.test(id) ? await eventsFor(ctx, id, tMin, tMax) : [], k: -1 }); }
+  const fx = hs.some(h => h.ok && h.id.startsWith('US:')) ? (await ctx.fx()).map(([d, r]) => ({ at: fxAtT(d), r, d })) : [];
+  const today = localDate('Asia/Taipei', Date.now()); let fk = -1;
+  return times.map(t => {
+    let sum = 0, miss = [], rate = 0, fxSrc = '', q = [], items = {};
+    while (fk + 1 < fx.length && fx[fk + 1].at <= t) fk++;
+    for (const h of hs) {
+      const code = h.id.split(':')[1] || h.id; if (!h.ok) { miss.push(code); continue; }
+      while (h.k + 1 < h.ev.length && h.ev[h.k + 1].at <= t) h.k++;
+      let px = h.k >= 0 ? h.ev[h.k] : null;
+      const mp = str(h.x.mp).trim(), mpAt = str(h.x.mpAt || verAt || t);
+      if (mp && pnum(mp) && mpAt <= t && (!px || px.at <= mpAt)) px = { p: pnum(mp), at: mpAt, s: 'm', d: localDate('Asia/Taipei', Date.parse(mpAt)) };
+      if (!px) { miss.push(code); continue; }
+      const sh = str(h.x.shares).trim(); let v;
+      if (h.id.startsWith('US:')) {
+        const f = fk >= 0 && Date.parse(t) - Date.parse(fx[fk].at) < 10 * 864e5 ? fx[fk] : null;
+        if (f) { rate = f.r; fxSrc = '央行 ' + f.d; } else if (ledgerUsd > 0 && localDate('Asia/Taipei', Date.parse(t)) === today) { rate = ledgerUsd; fxSrc = '帳本匯率（今天）'; }
+        else { miss.push('美元匯率'); continue; }
+        v = mulFix(sh, str(px.p), str(rate));
+      } else v = mulFix(sh, str(px.p));
+      if (!isFinite(v)) { miss.push(code); continue; }
+      sum += v; items[h.id] = { p: px.p, s: px.s, d: px.d, at: px.at };
+      if (list.length <= 20) q.push(code + '=' + px.p + (px.s === 'm' ? '手動' : (px.s === 'c' ? '收' : '開') + px.d.slice(5)));
+    }
+    const ok = !miss.length; miss = [...new Set(miss)];
+    return { t, twd: ok ? r2(sum) : null, status: ok ? '完整' : '待補', rate, fxSrc, miss, items, q: (ok ? '' : '缺 ' + miss.join('、') + (q.length ? '；' : '')) + q.join(' ') };
+  });
 }
-/** 逐檔的版本：把還沒寫的開盤、收盤估值補進「估值歷史」（每一筆用當時有效的那一版股數） */
-async function stockBackfill(ctx, m) {
-  const st = listStock(m), rows = [], now = new Date().toISOString();
+async function valueHold(ctx, list, t, verAt, ledgerUsd) { return (await evalTimes(ctx, list, [t], verAt || t, ledgerUsd))[0]; }
+/** 逐檔的估值歷史：每次同步重算最近一段（從上次寫到的前 3 天、最多 60 天內，加上還是「待補」的點和版本本身的時點）。
+ *  行情晚到或更正時，同一個（版本、時點）那一列直接改，不重複追加；每一列都用當時有效的那一版股數。 */
+async function stockBackfill(ctx, m, ledgerUsd) {
+  const st = listStock(m), out = [], nowMs = Date.now(), now = new Date(nowMs).toISOString();
+  const have = new Map(); m[VAL].forEach(r => have.set(str(r[2]).trim() + '|' + str(r[1]).trim(), r));
   for (const pid of new Set(st.v.map(v => v.pid))) {
     const vs = st.v.filter(v => v.pid === pid);
-    for (let i = 0; i < vs.length && rows.length < 400; i++) {
+    for (let i = 0; i < vs.length && out.length < 400; i++) {
       const v = vs[i], hs = st.h[v.id] || []; if (v.mode !== 'hold' || !hs.length) continue;
-      const end = i + 1 < vs.length ? vs[i + 1].at : now;
-      const last = st.val.filter(x => x.hid === v.id).reduce((a, x) => x.at > a ? x.at : a, v.at), from = last.slice(0, 10);
-      const mks = [...new Set(hs.map(x => str(x.id).split(':')[0]))], times = new Set();
-      const prev = d => new Date(Date.parse(d) - 2 * 864e5).toISOString().slice(0, 10);
-      for (const mk of mks) for (const d of await ctx.days(mk)) if (d >= prev(from)) for (const s of ['o', 'c']) { const a = evAt(mk, d, s); if (a > last && a < end && a <= now) times.add(a); }
-      if (mks.includes('US')) for (const [d] of await ctx.fx()) if (d >= prev(from)) { const a = fxAtT(d); if (a > last && a < end && a <= now) times.add(a); }
-      for (const t of [...times].sort().slice(0, 400 - rows.length)) {
-        const r = await valueHold(ctx, hs, t);
-        rows.push([pid, t, v.id, r.twd === null ? '' : r.twd, r.rate || '', r.status, r.q.slice(0, 2000), Date.now()]);
+      const end = i + 1 < vs.length ? vs[i + 1].at : now; if (Date.parse(end) < nowMs - 60 * 864e5) continue;
+      const mine = st.val.filter(x => x.hid === v.id), lastAt = mine.length ? mine[mine.length - 1].at : '';
+      const from = new Date(Math.max(Date.parse(v.at), nowMs - 60 * 864e5, lastAt ? Date.parse(lastAt) - 3 * 864e5 : 0)).toISOString();
+      const times = new Set(mine.filter(x => x.status !== '完整' && x.at >= from).map(x => x.at));
+      if (v.at >= from || !mine.length) times.add(v.at);
+      for (const x of hs) { const id = str(x.id).toUpperCase(); if (!SYM_RE.test(id)) continue; for (const e of await eventsFor(ctx, id, from, end)) if (e.at > from && e.at < end && e.at <= now) times.add(e.at); }
+      if (hs.some(x => str(x.id).toUpperCase().startsWith('US:'))) for (const [d] of await ctx.fx()) { const a = fxAtT(d); if (a > from && a < end && a <= now) times.add(a); }
+      const res = await evalTimes(ctx, hs, [...times].filter(t => t >= v.at && t < end), v.at, ledgerUsd);
+      for (const r of res) {
+        if (out.length >= 400) break;
+        const row = [pid, r.t, v.id, r.twd === null ? '' : r.twd, r.rate || '', r.status, r.q.slice(0, 500), Date.now()], old = have.get(v.id + '|' + r.t);
+        if (old) { if (str(old[5]).trim() !== r.status || Math.abs(num(old[3]) - num(row[3])) > 0.005 || (str(old[3]).trim() === '') !== (row[3] === '')) out.push(row); continue; }
+        if (r.t === v.at && r.status === v.status && Math.abs(num(v.twd) - num(row[3])) < 0.005) continue;   // 和版本本身一樣：不用多寫一列
+        out.push(row);
       }
     }
   }
-  return rows;
+  return out;
+}
+/** 現在有人持有的代號加進追蹤清單（第一次加入時，用最近 10 個交易日的清單補上序列）；每天的排程只更新這些代號 */
+async function pxWatch(env, ctx, ids) {
+  const w = await ctx.w(); w.s = w.s || {}; w.t = w.t || {}; let dirty = false; const day = localDate('Asia/Taipei', Date.now());
+  for (const id of new Set(ids)) {
+    if (!SYM_RE.test(id)) continue; const [mk, code] = id.split(':');
+    if (w.t[id] !== day) { w.t[id] = day; dirty = true; }
+    if (w.s[id]) continue;
+    const ser = [], days = (await ctx.days(mk)).slice(-10);
+    for (const d of days) { const f = await ctx.day(mk, d), q = f && f.q && f.q[code]; if (q) ser.push([d, q[0], q[1]]); }
+    w.s[id] = ser; dirty = true;
+  }
+  // 120 天沒人用的代號拿掉
+  const old = localDate('Asia/Taipei', Date.now() - 120 * 864e5);
+  for (const id of Object.keys(w.t)) if (w.t[id] < old) { delete w.t[id]; delete w.s[id]; dirty = true; }
+  if (dirty) await env.LEDGER.put('px:w', JSON.stringify(w));
 }
 /** 搜尋代號或名稱：台股用最近一天的全部清單，美股用 Massive（要金鑰） */
 async function stockSearch(env, raw) {
@@ -501,7 +607,8 @@ async function stockSearch(env, raw) {
     }
   }
   let us = '';
-  if (env.MASSIVE_KEY && /^[A-Z0-9 .\-&]{1,20}$/.test(q)) {
+  // 只有含英文字母的才查美股；台股代號（純數字）不送出去
+  if (env.MASSIVE_KEY && /[A-Z]/.test(q) && !/^\d{4,6}[A-Z]?$/.test(q) && /^[A-Z0-9 .\-&]{1,20}$/.test(q)) {
     try {
       const r = await fetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v3/reference/tickers?market=stocks&active=true&limit=10&search=' + encodeURIComponent(q) + '&apiKey=' + env.MASSIVE_KEY);
       if (r.ok) { const j = await r.json(), ds = await ctx.days('US'), d = ds[ds.length - 1], f = d && await ctx.day('US', d);
@@ -514,15 +621,18 @@ async function stockSearch(env, raw) {
   return { ok: true, items: out.slice(0, 20).map(({ sc, ...x }) => x), us, twReady: !!(await ctx.days('TW')).length };
 }
 /** 給 App 顯示：幾檔股票現在的價格、匯率和資料日期 */
-async function stockQuotes(env, ids) {
-  const ctx = pxCtx(env), now = new Date().toISOString(), out = {};
+async function stockQuotes(env, ids, at) {
+  const ctx = pxCtx(env), now = /^\d{4}-\d{2}-\d{2}T/.test(str(at)) && str(at) < new Date().toISOString() ? str(at) : new Date().toISOString(), out = {};
   for (const id of (Array.isArray(ids) ? ids : []).slice(0, 300)) { const k = str(id).toUpperCase(); if (SYM_RE.test(k)) out[k] = await priceAt(ctx, k, now); }
   return { ok: true, quotes: out, fx: await fxAt(ctx, now), meta: await quoteMeta(env, ctx) };
 }
 async function quoteMeta(env, ctx) {
-  ctx = ctx || pxCtx(env); const last = async mk => { const d = await ctx.days(mk); return d[d.length - 1] || ''; }, fx = await ctx.fx();
-  return { tw: await last('TW'), two: await last('TWO'), us: await last('US'), fx: fx.length ? fx[fx.length - 1][0] : '', usOn: !!env.MASSIVE_KEY };
+  ctx = ctx || pxCtx(env); const last = async mk => { const d = await ctx.days(mk); return d[d.length - 1] || ''; }, fx = await ctx.fx(), g = (await getJ(env, 'px:meta')) || {};
+  return { tw: await last('TW'), two: await last('TWO'), us: env.MASSIVE_KEY ? await last('US') : '', fx: fx.length ? fx[fx.length - 1][0] : '', fxRate: fx.length ? fx[fx.length - 1][1] : 0,
+    twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!env.MASSIVE_KEY, after: '盤後更新' };
 }
+/** 記下每個來源最後一次「取得」的時間（和市場日期分開） */
+async function pxMeta(env, mk, d) { const g = (await getJ(env, 'px:meta')) || {}; g[mk] = { d, got: new Date().toISOString() }; await env.LEDGER.put('px:meta', JSON.stringify(g)); }
 /* ---- 排程抓行情（每 15 分鐘檢查一次，到了該抓的時間、還沒有那天的資料才抓） ---- */
 function rocDate(v) {
   const s = str(v).trim().replace(/[^\d/]/g, '');
@@ -531,6 +641,14 @@ function rocDate(v) {
 }
 async function pxStore(env, mk, d, q, src) {
   await env.LEDGER.put('px:d:' + mk + ':' + d, JSON.stringify({ d, src, got: new Date().toISOString(), q }));
+  // 追蹤中的代號：把這一天的開盤、收盤加進（或更正）它們的序列
+  const w = await getJ(env, 'px:w');
+  if (w && w.s) { let dirty = false;
+    for (const [id, ser] of Object.entries(w.s)) { const [m2, code] = id.split(':'); if (m2 !== mk || !q[code]) continue;
+      const row = [d, q[code][0], q[code][1]], i = ser.findIndex(x => x[0] === d);
+      if (i >= 0) { if (ser[i][1] !== row[1] || ser[i][2] !== row[2]) { ser[i] = row; dirty = true; } } else { ser.push(row); ser.sort((a, b) => a[0] < b[0] ? -1 : 1); if (ser.length > PX_W) ser.splice(0, ser.length - PX_W); dirty = true; } }
+    if (dirty) await env.LEDGER.put('px:w', JSON.stringify(w)); }
+  await pxMeta(env, mk, d);
   const days = (await getJ(env, 'px:days:' + mk)) || []; if (days.includes(d)) return;
   days.push(d); days.sort(); const drop = days.splice(0, Math.max(0, days.length - PX_KEEP));
   await env.LEDGER.put('px:days:' + mk, JSON.stringify(days));
@@ -549,8 +667,10 @@ async function fetchTw(env, mk) {
   const d = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; if (!d) return { mk, ok: false, err: '沒有日期' };
   const q = {}; for (const x of arr) { const c = str(x[kC]).trim().toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(c) || rocDate(x[kD]) !== d) continue; q[c] = [pnum(x[kO]), pnum(x[kCl]), str(x[kN]).trim().slice(0, 30)]; }
   if (!Object.keys(q).length) return { mk, ok: false, err: '沒有股票' };
-  if (await env.LEDGER.get('px:d:' + mk + ':' + d)) return { mk, ok: true, d, n: 0, same: true };
-  await pxStore(env, mk, d, q, mk === 'TW' ? 'TWSE' : 'TPEx'); return { mk, ok: true, d, n: Object.keys(q).length };
+  // 同一天已經有了：內容一樣就不寫；來源更正了才更新
+  const old = await getJ(env, 'px:d:' + mk + ':' + d);
+  if (old && JSON.stringify(old.q) === JSON.stringify(q)) return { mk, ok: true, d, n: 0, same: true };
+  await pxStore(env, mk, d, q, mk === 'TW' ? 'TWSE' : 'TPEx'); return { mk, ok: true, d, n: Object.keys(q).length, fixed: !!old };
 }
 async function fetchFx(env) {
   const r = await fetch(env.CBC_FX_URL || 'https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day', { headers: { Accept: 'application/json' } });
@@ -562,7 +682,7 @@ async function fetchFx(env) {
   for (const [d, v] of recs) if (!h.has(d)) { h.set(d, v); added++; }
   if (!added) return { mk: 'FX', ok: true, n: 0, same: true };
   const all = [...h.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-800);
-  await env.LEDGER.put('fx:hist', JSON.stringify(all)); return { mk: 'FX', ok: true, d: all[all.length - 1][0], n: added };
+  await env.LEDGER.put('fx:hist', JSON.stringify(all)); await pxMeta(env, 'FX', all[all.length - 1][0]); return { mk: 'FX', ok: true, d: all[all.length - 1][0], n: added };
 }
 async function fetchUs(env, d) {
   const r = await fetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v2/aggs/grouped/locale/us/market/stocks/' + d + '?adjusted=false&apiKey=' + env.MASSIVE_KEY);
@@ -582,7 +702,7 @@ async function runQuotes(env, nowMs) {
   }
   if (env.MASSIVE_KEY) {
     // 美股：收盤後抓當天；免費方案當天的資料可能晚一點才有，所以也補最近兩個交易日
-    const cands = []; for (let k = 0; k < 4 && cands.length < 3; k++) { const ms = nowMs - k * 864e5; if (isWeekday(N, ms) && (k > 0 || localHM(N, ms) >= '17:00')) cands.push(localDate(N, ms)); }
+    const cands = []; for (let k = 0; k < 4 && cands.length < 3; k++) { const ms = nowMs - k * 864e5; if (isWeekday(N, ms) && (k > 0 || localHM(N, ms) >= '20:15')) cands.push(localDate(N, ms)); }   // 免費方案的當天資料美東 20:15 後才有
     let calls = 0;
     for (const d of cands) {
       if (calls >= 2 || await env.LEDGER.get('px:d:US:' + d) || await env.LEDGER.get('px:none:US:' + d)) continue;
@@ -646,6 +766,15 @@ function reorder(m, t, order, keyOf) {
 /** 套用一個操作，並記下來（寫完要讀回來確認） */
 function doOp(m, op) { (m.applied = m.applied || []).push(op); applyOp(m, op); }
 /** 這批操作寫完後，表上應該是什麼樣子：id → 金額（或「已刪除」） */
+/** 股票：寫完重讀。同一個基準被兩台同時用了，只有先寫進去的那份有效；這次的被排在後面就告訴 App 是衝突（它保留草稿） */
+async function stockVerify(token, m) {
+  const got = await readTabs(token, m.id, STOCK_TABS);
+  for (const t of STOCK_TABS) { m[t] = got[t]; m[t + '#'] = got[t].length; m.sig[t] = sigOf(got[t]); }
+  const st = listStock(m), okIds = new Set(st.v.map(v => v.id));
+  for (const op of m.applied || []) if (op.op === 'stockSave' && op._ok && op._new && op.v && !okIds.has(str(op.v.id))) {
+    op._ok = false; (m.rejected = m.rejected || []).push({ oid: str(op.oid), code: 'stock_conflict', message: '股票與 ETF 在另一台裝置改過了，請重新打開確認' });
+  }
+}
 function expectOf(ops) {
   const e = { [TX]: new Map(), [SPLIT]: new Map(), [STK]: new Map() };
   for (const op of ops || []) {
@@ -665,12 +794,13 @@ function landed(rows, e) {
   return true;
 }
 /** 讀 → 套用 → 寫 → 讀回來確認自己的每一筆都在。另一台裝置剛好同時寫、把這次的蓋掉了，就重新套用再寫；確認了才回「成功」 */
-async function commit(token, id, apply) {
+async function commit(token, id, apply, only) {
   for (let k = 0; k < 4; k++) {
-    const { m, res } = await withSheet(token, id, apply);
-    if (!m.dirty.size) return { m, res };
+    const { m, res } = await withSheet(token, id, apply, only);
+    if (!m.dirty.size && !Object.values(m.app || {}).some(x => x.length) && !(m.cells || []).length) return { m, res };
     await save(token, m);
-    const e = expectOf(m.applied), tabs = [TX, SPLIT, STK].filter(t => e[t].size);
+    if (m.appended) await stockVerify(token, m);
+    const e = expectOf(m.applied), tabs = [TX, SPLIT].filter(t => e[t].size);
     if (!tabs.length || landed(await readTabs(token, id, tabs), e)) return { m, res };
   }
   throw new AppError('busy', 409, '另一台裝置正在同步，等一下會自動再送');
@@ -681,8 +811,18 @@ function applyOp(m, op) {
     case 'upsert': if (op.tx && op.tx.id) upsertRow(m, TX, str(op.tx.id), txRow(op.tx)); break;
     case 'delete': removeRow(m, TX, r => str(r[0]).trim() === str(op.id)); break;
     case 'budget': account(m, { name: op.acc, budget: op.amount === undefined ? 0 : op.amount }); break;
-    case 'account': account(m, op); break;
-    case 'accountDelete': removeRow(m, ACC, r => str(r[0]).trim() === str(op.name).trim()); break;
+    case 'account': {
+      // 有股票拆分或交割的帳戶不能改幣別：那些金額是用原本的幣別記的
+      const cur0 = (listAccounts(m).find(a => a.name === str(op.name).trim()) || {}).currency;
+      if (op.currency !== undefined && cur0 && (CUR_RE.test(str(op.currency)) ? str(op.currency) : 'TWD') !== cur0 && adjAccounts(m).has(str(op.name).trim())) {
+        (m.rejected = m.rejected || []).push({ oid: str(op.oid), code: 'acc_has_stock', message: '「' + str(op.name).trim() + '」有股票拆分或交割，不能改幣別' });
+        const { currency, ...rest } = op; account(m, rest); break;
+      }
+      account(m, op); break;
+    }
+    case 'accountDelete':
+      if (adjAccounts(m).has(str(op.name).trim())) { (m.rejected = m.rejected || []).push({ oid: str(op.oid), code: 'acc_has_stock', message: '「' + str(op.name).trim() + '」有股票拆分或交割，不能刪除；請先在「股票與 ETF › 更多」更正' }); break; }
+      removeRow(m, ACC, r => str(r[0]).trim() === str(op.name).trim()); break;
     case 'category': category(m, op); break;
     case 'categoryDelete': removeRow(m, CAT, r => str(r[0]).trim() === str(op.name).trim() && str(r[1]).trim() === (op.kind === 'in' ? '收入' : '支出')); break;
     case 'accountOrder': reorder(m, ACC, op.names, r => str(r[0]).trim()); break;
@@ -701,9 +841,11 @@ function applyOp(m, op) {
     }
     case 'splitDelete': removeRow(m, SPLIT, r => str(r[0]).trim() === str(op.id)); break;
     case 'stockSave': stockSave(m, op); break;
-    case 'stockAdjDelete': for (const r of m[SADJ]) if (str(r[0]).trim() === str(op.id) && str(r[8]).trim() !== '更正') { r[8] = '更正'; m.dirty.add(SADJ); } break;   // 更正：保留原列，標成更正
-    case 'valAppend': for (const r of op.rows || []) if (!m[VAL].some(x => str(x[2]).trim() === str(r[2]) && str(x[1]).trim() === str(r[1]))) { m[VAL].push(r); m.dirty.add(VAL); } break;
-    case 'stockAdjRename': for (const r of m[SADJ]) if (str(r[4]).trim() === str(op.from).trim() && str(op.to).trim()) { r[4] = str(op.to).trim(); m.dirty.add(SADJ); } break;
+    case 'stockAdjDelete': m[SADJ].forEach((r, i) => { if (str(r[0]).trim() === str(op.id) && str(r[8]).trim() !== '更正') { r[8] = '更正'; setRow(m, SADJ, i); } }); break;   // 舊版 App 送的：只改那一格狀態 //
+    case 'valAppend':
+    case 'valUpsert': for (const r of op.rows || []) { const i = m[VAL].findIndex(x => str(x[2]).trim() === str(r[2]) && str(x[1]).trim() === str(r[1]));
+      if (i < 0) addRow(m, VAL, r); else if (op.op === 'valUpsert') { m[VAL][i] = r; setRow(m, VAL, i); } } break;
+    case 'stockAdjRename': m[SADJ].forEach((r, i) => { if (str(r[4]).trim() === str(op.from).trim() && str(op.to).trim()) { r[4] = str(op.to).trim(); setRow(m, SADJ, i); } }); break;
     case 'members': {
       const tag = str(op.tag).trim(); if (!tag) break; const list = (op.names || []).map(str).map(x => x.trim()).filter(Boolean);
       if (!list.length) removeRow(m, MEM, r => str(r[0]).trim() === tag); else upsertRow(m, MEM, tag, [tag, list.join(',')]);
@@ -1088,7 +1230,7 @@ async function quickUrl(env, u, origin) {
 
 async function api(env, body, origin, ctx) {
   const u = await userBySession(env, body.session);
-  if (u.sheet) ALIAS.set(u.sheet, u.tabAliasFor === u.sheet ? (u.tabAlias || {}) : {});
+  if (u.sheet) { ALIAS.set(u.sheet, aliasOf(u, u.sheet)); if (u.sheetIdsBy && u.sheetIdsBy[u.sheet]) SHEETID.set(u.sheet, u.sheetIdsBy[u.sheet]); }
   const a = body.action;
   if (a === 'logout') { await env.LEDGER.delete('s:' + await sha(body.session)); return { ok: true }; }
   if (a === 'forget') {
@@ -1113,7 +1255,7 @@ async function api(env, body, origin, ctx) {
   if (a === 'me') return { ok: true, email: u.email, sheet: u.sheet || '', sheetUrl: u.sheet ? 'https://docs.google.com/spreadsheets/d/' + u.sheet + '/edit' : '', quick: u.sheet ? await quickUrl(env, u, origin) : '', backup: u.backup || { on: false, last: '' } };
   if (a === 'quickReset') { if (u.qt) await env.LEDGER.delete('q:' + u.qt); u.qt = ''; return { ok: true, quick: await quickUrl(env, u, origin) }; }
   if (a === 'stockSearch') return await stockSearch(env, body.q);
-  if (a === 'stockQuotes') return await stockQuotes(env, body.ids);
+  if (a === 'stockQuotes') return await stockQuotes(env, body.ids, body.at);
   const token = await accessToken(env, u);
   if (a === 'token') return { ok: true, access_token: token };
   if (a === 'create' || a === 'use') {
@@ -1131,6 +1273,13 @@ async function api(env, body, origin, ctx) {
   }
   if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   await ensureTabs(token, u.sheet, u, env);
+  // 逐檔試算：和儲存用同一套規則（價格、手動價、匯率），App 的預覽直接用這個結果
+  if (a === 'stockValue') {
+    const hs = (Array.isArray(body.holdings) ? body.holdings : []).slice(0, 300), t = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(str(body.at)) && str(body.at) <= new Date(Date.now() + 6e5).toISOString() ? str(body.at) : new Date().toISOString();
+    const usd = hs.some(x => str(x.id).toUpperCase().startsWith('US:')) ? listRates({ [RATE]: (await readTabs(token, u.sheet, [RATE]))[RATE] }).USD || 0 : 0;
+    const r = await valueHold(pxCtx(env), hs, t, t, usd);
+    return { ok: true, at: t, twd: r.twd, status: r.status, miss: r.miss, items: r.items, rate: r.rate, fxSrc: r.fxSrc };
+  }
   if (a === 'tripPeek') {
     const t = await tripByCode(env, body.code);
     const mineN = t.people.some(p => p.sub === u.sub) ? 0 : listSplits({ [SPLIT]: (await readTabs(token, u.sheet, [SPLIT]))[SPLIT] }).filter(x => x.tag === t.tag).length;
@@ -1157,7 +1306,8 @@ async function api(env, body, origin, ctx) {
     }
     if (learnt) { const ks = Object.keys(u.cardMap); for (const k of ks.slice(0, Math.max(0, ks.length - 200))) delete u.cardMap[k]; delete u.pend; await putJ(env, 'u:' + u.sub, u); }
     const tripOpsBy = {}, live = {}, fallback = [];
-    for (const op of ops) if (op && op.trip) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op);
+    // 被拒絕的操作不再往下走（不會因為旅行已暫停就落到自己的帳本）
+    for (const op of ops) if (op && op.trip && !bad.has(str(op.oid)) && KNOWN.includes(op.op)) (tripOpsBy[op.trip] = tripOpsBy[op.trip] || []).push(op);
     let uDirty = false;
     for (const [id, tops] of Object.entries(tripOpsBy)) {
       const t = (u.trips || []).includes(id) ? await getJ(env, 't:' + id) : null, me = t ? meOf(t, u.sub) : '';
@@ -1172,30 +1322,36 @@ async function api(env, body, origin, ctx) {
             else { u.pendDel = u.pendDel || {}; u.pendDel[id] = [...new Set([...(u.pendDel[id] || []), str(o.id)])]; }   // 共享表裡的那筆：恢復後再刪
           }
           uDirty = true;
-        } else if (o.op !== 'members') fallback.push(o);   // 已經不是成員：只留在自己的帳
+        } else if (o.op === 'split' || o.op === 'splitDelete') fallback.push(o);   // 已經不是成員：分帳留在自己的帳（只有分帳操作可以這樣回退）
       }
     }
     // 發起人暫停期間在自己的帳刪掉的分帳，記下來，恢復時不會又從共享表冒出來
     const paused = u.paused || {}, delMark = {};
     // 逐檔儲存：先用伺服器的行情算好那個時間點的市值（App 算的只當預覽）
-    const ctxq = pxCtx(env);
-    for (const op of mine) if (op.op === 'stockSave' && op.v && op.v.mode === 'hold' && Array.isArray(op.v.holdings)) {
-      try { op._val = await valueHold(ctxq, op.v.holdings.filter(x => x && SYM_RE.test(str(x.id).toUpperCase())), str(op.v.at)); } catch (e) { op._val = null; }
+    const ctxq = pxCtx(env), holdOps = mine.filter(op => op.op === 'stockSave' && op.v && op.v.mode === 'hold' && Array.isArray(op.v.holdings));
+    // 帳本的 USD 匯率：只有「今天」的估值、而且央行匯率還沒有時才用
+    let usd = 0; try { usd = listRates({ [RATE]: (await readTabs(token, u.sheet, [RATE]))[RATE] }).USD || 0; } catch (e) {}
+    for (const op of holdOps) {
+      try { op._val = await valueHold(ctxq, op.v.holdings.filter(x => x && SYM_RE.test(str(x.id).toUpperCase())), str(op.v.at), str(op.v.at), usd); } catch (e) { op._val = null; }
     }
     const apply = m => {
       m.applied = [];
       for (const raw of [...mine, ...fallback]) {
         const { oid, ...op } = raw;
         if (op.op === 'splitDelete') { const r = m[SPLIT].find(r => str(r[0]).trim() === str(op.id)), tg = r && str(r[1]).trim(); if (tg && paused[tg]) (delMark[paused[tg]] = delMark[paused[tg]] || new Set()).add(str(op.id)); }
-        doOp(m, op.op === 'stockSave' ? raw : op);   // 股票儲存要用 oid 判斷是不是重送
+        doOp(m, ['stockSave', 'account', 'accountDelete'].includes(op.op) ? raw : op);   // 股票儲存要用 oid 判斷是不是重送；帳戶被擋要回報是哪一筆
       }
     };
     // 寫完讀回來確認；另一台裝置剛好同時寫入時，重新讀再套用，不會蓋掉它的紀錄
     let { m } = await commit(token, u.sheet, apply);
     rejected.push(...(m.rejected || []));
     // 逐檔的估值歷史：有新的開盤、收盤或匯率就補寫（另外一次寫入，不影響上面的紀錄）
-    try { const vr = await stockBackfill(ctxq, m); if (vr.length) m = (await commit(token, u.sheet, m2 => { m2.applied = []; doOp(m2, { op: 'valAppend', rows: vr }); })).m; }
-    catch (e) { console.log('backfill', e && e.message); }
+    try {
+      const st0 = listStock(m), live = st0.v.filter(v => v.mode === 'hold' && (v.id === st0.head[v.pid] || st0.val.some(x => x.hid === v.id && x.at > new Date(Date.now() - 60 * 864e5).toISOString())));
+      if (live.length) await pxWatch(env, ctxq, live.flatMap(v => (st0.h[v.id] || []).map(x => str(x.id).toUpperCase())));
+      const vr = await stockBackfill(ctxq, m, usd);
+      if (vr.length) m = (await commit(token, u.sheet, m2 => { m2.applied = []; doOp(m2, { op: 'valUpsert', rows: vr }); })).m;
+    } catch (e) { console.log('backfill', e && e.message); }
     for (const [id, set] of Object.entries(delMark)) { u.pausedDel = u.pausedDel || {}; u.pausedDel[id] = [...new Set([...(u.pausedDel[id] || []), ...set])]; uDirty = true; }
     if (uDirty) await putJ(env, 'u:' + u.sub, u);
     for (const [id, tops] of Object.entries(live)) await tripOps(env, u, id, tops.map(({ oid, ...o }) => o));
@@ -1239,17 +1395,18 @@ async function quick(env, qt, body) {
   const u = await getJ(env, 'u:' + sub);
   if (!u || !u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
   const token = await accessToken(env, u);
-  ALIAS.set(u.sheet, u.tabAliasFor === u.sheet ? (u.tabAlias || {}) : {});
+  ALIAS.set(u.sheet, aliasOf(u, u.sheet)); if (u.sheetIdsBy && u.sheetIdsBy[u.sheet]) SHEETID.set(u.sheet, u.sheetIdsBy[u.sheet]);
   await ensureTabs(token, u.sheet, u, env);
   // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
-  const { res } = await commit(token, u.sheet, m => quickAdd(m, body, u));
+  // 捷徑自動記帳只讀記帳需要的分頁，不讀股票（估值歷史會越來越長）
+  const { res } = await commit(token, u.sheet, m => quickAdd(m, body, u), Object.keys(HEAD).filter(t => !STOCK_TABS.includes(t)));
   // 通知裡有交易序號：記下來，下一則同金額的通知用它判斷是不是同一筆
   if (res && res.ref && res.id) { const cur = await getJ(env, 'u:' + u.sub); if (cur) { const q = cur.qrefs || {}; q[res.id] = res.ref; const ks = Object.keys(q); for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete q[k]; cur.qrefs = q; await putJ(env, 'u:' + u.sub, cur); } }
   if (res) { delete res.id; delete res.ref; }
   return res;
 }
 
-export { runQuotes, zonedISO, valueHold, pxCtx, stockBackfill, evAt };
+export { runQuotes, zonedISO, valueHold, evalTimes, pxCtx, stockBackfill, evAt };
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
