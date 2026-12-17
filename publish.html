@@ -66,8 +66,9 @@ h2{font-size:19px;margin:26px 0 10px}code{font:13px ui-monospace,Menlo,monospace
 <tr><td>ENC_KEY</td><td><b>秘密</b>：按下面的按鈕產生一組，複製貼上<div class="gen"><code id="k">—</code><button type="button" id="gen">產生</button><button type="button" id="cp">複製</button></div></td></tr>
 </table></li>
 <li><b>每月備份的排程</b><p>Worker 的「設定 › 觸發條件 › Cron 觸發條件 › 新增」，填 <code>0 19 * * *</code>（每天台北凌晨 3 點檢查，每月 1 號替開啟備份的使用者備份）。</p></li>
-<li><b>股市行情的排程（股票與 ETF 逐檔輸入用）</b><p>同一個地方再新增一個 <code>*/15 * * * *</code>。每 15 分鐘檢查一次，台股收盤後、美元匯率公布後各抓一次當天的資料；沒到時間或已經有資料就什麼都不做。台股和匯率免費，不需要金鑰。</p></li>
-<li><b>（選用）美股行情金鑰</b><p>要讓逐檔輸入支援美股，到 Massive 申請 API 金鑰，在 Worker 的「設定 › 變數和密碼」新增<b>密碼（Secret）</b> <code>MASSIVE_KEY</code>。注意：免費方案只限自己使用；App 開放給其他人用時，必須改用 Massive 的商用方案。沒有設定時，美股只能填手動價。</p></li>
+<li><b>股市行情排程</b><p>新增 <code>*/15 * * * *</code>。台股在台北時間平日 14:00 後讀取開盤與收盤價，央行匯率從 16:30 開始更新，兩者都免費且不需要金鑰。私人美股會在紐約平日 17:15 後分批更新收盤價。</p></li>
+<li><b>私人美股收盤價（選用）</b><p>在 Worker「設定 › 變數和密碼」新增 <code>TGM_OWNER_EMAIL</code>，填入你用來登入 App 的 Google 信箱。若使用此方案，請留空 <code>MASSIVE_KEY</code>。在 App「餘額 → 股票與 ETF → 逐檔輸入」點「連結免費美股收盤價」，再點「前往授權」。在 TGMCharts 核對代碼並同意，回到 App 後只需填代號及股數。</p>
+<p>依 <a href="https://tgmcharts.com/terms" target="_blank" rel="noopener noreferrer">TGMCharts 使用條款第 19 條</a>，免費方案可供個人或內部使用，公開顯示另需授權。程式僅開放指定帳號。要停用可在 App 中斷連結，再到 <a href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">管理授權</a>撤銷金鑰。不要把金鑰放在網頁或 GitHub。</p></li>
 </ol>
 
 <h2>三、填進網站</h2>

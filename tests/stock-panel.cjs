@@ -1,0 +1,112 @@
+// Run node tests/stock-panel.cjs with Playwright and Chrome installed.
+// Every request is intercepted. No Google account, network or quote service required.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const app = path.join(__dirname,'..','index.html');
+const root = 'http://localhost:38851';
+const cfg = {g:1, email:'test@example.invalid', sheet:'local-1', token:'mock', quick:'mock'};
+const current = '2026-12-16T10:00:00.000Z', yesterday = '2026-12-15T15:59:59.999Z';
+const holding = shares => ({id:'TW:2330',mk:'TW',name:'台積電',code:'2330',shares:String(shares)});
+const base = {pid:'main',mode:'hold',status:'完整',cur:'TWD'};
+const history = {v:[{...base,id:'a',at:yesterday,twd:1800},{...base,id:'b',at:current,twd:9000}],
+  h:{a:[holding(2)],b:[holding(9)]},adj:[],val:[],head:{main:'b'}};
+const meta = {usOn:true,usSource:'TGMCharts',us:'2026-12-15',tw:'2026-12-16'};
+const fx = {d:'2026-12-15',r:30,at:'2026-12-15T08:30:00.000Z'};
+
+async function check(browser,stock,exercise){
+  const ctx=await browser.newContext({viewport:{width:390,height:860},isMobile:true,hasTouch:true,timezoneId:'Asia/Taipei',serviceWorkers:'block'});
+  const page=await ctx.newPage(),errors=[],saved=[];
+  const db={ok:true,stock,tx:[],accounts:[{name:'銀行',currency:'TWD',group:'銀行帳戶',opening:190000}],
+    rates:{TWD:1,USD:30},categories:[],members:{},rules:[],splits:[],trips:[],features:['stock1','stock2'],prefs:{budget:0},quotes:meta};
+  page.setDefaultTimeout(4500);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.clock.install({time:new Date(current)});
+  await ctx.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url()),json=o=>route.fulfill({json:o});
+    if(u.origin!==root)return route.abort();
+    if(u.pathname==='/')return route.fulfill({path:app});
+    if(u.pathname==='/config.js')return route.fulfill({contentType:'application/javascript',body:"window.LEDGER_CONFIG={api:location.origin,clientId:'mock'}"});
+    if(u.pathname!=='/api')return route.abort();
+    const body=req.postDataJSON(),past=body.at&&body.at<=yesterday;
+    if(body.action==='usLinkStart')return json({ok:true,code:'ABCD-EFGH',ticket:'local',expires:Date.parse(current)+600000,interval:5});
+    if(body.action==='usLinkCheck'){Object.assign(meta,{usOn:true,usSource:'TGMCharts'});return json({ok:true,linked:true})}
+    if(body.action==='usUnlink'){Object.assign(meta,{usOn:false,usSource:''});return json({ok:true,linked:false})}
+    const quote=id=>id.startsWith('US:')?{s:'c',p:200,d:'2026-12-15',at:'2026-12-15T21:00:00.000Z'}:
+      {s:'c',p:past?900:1000,d:past?'2026-12-15':'2026-12-16',at:past?'2026-12-15T05:30:00.000Z':'2026-12-16T05:30:00.000Z'};
+    if(body.action==='stockSearch')return json({ok:true,items:[{id:'US:AAPL',code:'AAPL',mk:'US',name:'Apple'}]});
+    if(body.action==='stockQuotes')return json({ok:true,meta,fx,quotes:Object.fromEntries(body.ids.map(id=>[id,quote(id)]))});
+    if(body.action==='stockValue'){
+      const h=body.holdings[0],usd=h.id.startsWith('US:'),px=quote(h.id),rate=usd?30:1;
+      return json({ok:true,status:'完整',miss:[],items:{[h.id]:px},rate,fxSrc:'央行',twd:px.p*rate*h.shares,todayTwd:(usd?200:1000)*rate*h.shares})
+    }
+    if(body.action==='batch'){saved.push(...body.ops);return json({...db,done:body.ops.map(o=>o.oid)})}
+    return json(db)
+  });
+  await page.addInitScript(data=>{for(const [k,v] of Object.entries(data))localStorage.setItem('ledger.'+k,JSON.stringify(v))},{cfg,cache:db,onbDone:true});
+  try{
+    await page.goto(root+'/#budget');
+    await page.locator('#stRow,#stAdd').click();
+    await exercise(page,saved);
+    assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+}
+(async()=>{
+  const b=await chromium.launch({channel:'chrome',headless:true});
+  try{
+    await check(b,history,async(p,saved)=>{
+      await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
+      assert.equal(await p.inputValue('[data-sh]'),'2');
+      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('191,800'));
+      assert.equal(await p.innerText('#stPrev'),'$199,000');
+      await p.fill('#stDate','2026-12-16');assert.equal(await p.inputValue('[data-sh]'),'9');
+      await p.fill('[data-sh]','7');await p.fill('#stDate','2026-12-15');
+      assert.equal(await p.inputValue('[data-sh]'),'7');
+      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('196,300'));
+      await p.click('#stSave');await p.waitForTimeout(350);
+      assert.equal(saved.find(o=>o.op==='stockSave').v.holdings[0].shares,'7')
+    });
+    await check(b,{...history,v:[history.v[0]],head:{main:'a'}},async p=>{
+      await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
+      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('191,800'));
+      assert.equal(await p.innerText('#stPrev'),'$192,000')
+    });
+    await check(b,{...history,v:[{...base,id:'later',mode:'manual',amt:80000,twd:80000,at:current}],
+      adj:[{id:'old',kind:'settle',date:'2026-12-16',acc:'銀行',amt:-80000,cur:'TWD'}],head:{main:'later'}},async(p,saved)=>{
+      await p.fill('#stAmt','70000');
+      await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
+      await p.click('[data-adjdel]');
+      assert.match(await p.innerText('#stPrev2'),/260,000/);
+      await p.click('#stSet');await p.fill('#stSetAmt','75000');
+      assert.match(await p.innerText('#stSetNote'),/2026-12-16/);
+      assert.match(await p.innerText('#stPrev2'),/260,000/);
+      assert.equal(await p.innerText('#stPrev'),'$195,000');
+      await p.click('#stSave');await p.waitForTimeout(350);
+      const op=saved.find(o=>o.op==='stockSave');
+      assert.equal(op.adj[0].date,'2026-12-16');assert.deepEqual(op.adjDel,['old'])
+    });
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,saved)=>{
+      await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-add="US:AAPL"]');
+      await p.fill('[data-sh]','4');
+      await p.waitForFunction(()=>document.getElementById('stPrev').textContent==='$214,000');
+      assert.equal(await p.locator('[data-mp]').count(),0);
+      assert.match(await p.innerText('#stMetaD summary'),/美股/);
+      assert.doesNotMatch(await p.innerText('#stMetaD summary'),/台股/);
+      assert.equal(await p.locator('#stMeta a').getAttribute('href'),'https://tgmcharts.com/');
+      await p.click('#stSave');await p.waitForTimeout(350);
+      const v=saved.find(o=>o.op==='stockSave').v;
+      assert.equal(v.fx,30);assert.equal(v.twd,24000);assert.ok(v.fxAt);assert.equal(v.holdings[0].mp,undefined)
+    });
+    Object.assign(meta,{usOn:false,usSource:'',usCanLink:true});
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
+      await p.click('[data-sm=hold]');await p.click('[data-us=start]');
+      const auth=p.locator('#usLink a');
+      assert.equal(await auth.getAttribute('href'),'https://tgmcharts.com/connect?code=ABCD-EFGH');
+      await p.clock.fastForward(5200);await p.locator('#usLink summary').waitFor();
+      assert.match(await p.innerText('#usLink'),/已連結/);
+      await p.click('#usLink summary');await p.click('[data-us=remove]');
+      await p.locator('[data-us=start]').waitFor();
+    });
+    console.log('PASS stock date, unsaved shares, separate current preview, USD lookup, attribution and FX snapshot, private link and disconnect')
+  }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

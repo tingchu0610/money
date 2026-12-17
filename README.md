@@ -45,25 +45,45 @@ iPhone / 瀏覽器（PWA）
 |---|---|
 | `POST /auth/exchange` `{code, state}` | 換 Google token，回傳 session |
 | `GET /auth/poll?n=<state>` | PWA 輪詢登入結果（一次性） |
-| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；股票：`stockSearch {q}`、`stockQuotes {ids, at}`、`stockValue {holdings, at}`（試算，和儲存同一套規則）（`batch` 的 op：`stockSave`、`stockAdjDelete`、`stockAdjRename`）；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
+| `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；股票：`usLinkStart`、`usLinkCheck {ticket}`、`usUnlink`、`stockSearch {q}`、`stockQuotes {ids, at}`、`stockValue {holdings, at}`（試算，和儲存同一套規則）（`batch` 的 op：`stockSave`、`stockAdjDelete`、`stockAdjRename`）；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
 | `POST /quick/<代碼>` `{amount, merchant, card}` 或 `{text}` | iPhone 捷徑自動記帳，記成「待確認」 |
 | Cron `0 19 * * *` | 每月 1 號替開啟備份的使用者複製一份試算表，保留 12 份 |
-| Cron `*/15 * * * *` | 行情：台股（上市、上櫃）台北時間平日 14:00 後、央行美元匯率 16:30 後、美股（有金鑰才抓）紐約 20:15 後（免費方案當天資料這時才有）；每天每個市場只存一次，沒到時間或已經有資料就什麼都不做 |
+| Cron `*/15 * * * *` | 平日依市場當地時間執行。台股 14:00 後讀取當日開盤及收盤，至 17:00 每整點檢查更正。央行匯率自 16:30 開始更新。私人美股自紐約 17:15 開始分批抓收盤價。 |
 
 ### 股票與 ETF
 
 - 試算表分頁：`股票版本`（每次儲存一列，手填／逐檔／封存）、`持股明細`（逐檔的股數，每一版各自保存）、`估值歷史`（逐檔在每個開盤、收盤、匯率時點的台幣市值，同步時由伺服器補寫）、`股票異動`（拆分、交割調整；更正時標「更正」不刪除）。使用者自己已經有同名分頁時，改用「（Maneki Neko）」結尾的名稱，不碰原本的分頁。
-- 行情存在 KV：`px:d:<TW|TWO|US>:<日期>`（當天全部代號的開盤、收盤，給搜尋和新加入的代號用）、`px:days:<市場>`、`px:w`（有人持有的代號各自最近 80 個交易日的開盤、收盤，估值只讀這一份）、`px:meta`（各來源的市場日期和取得時間）、`fx:hist`、`px:log`。
-- 股票分頁只往下新增（`appendCells`，同一次儲存的版本、明細、異動一起寫），不整頁覆寫。版本是一條鏈：照寫入先後，上一版ID 必須是當時最後一版才算數，兩台同時存只有先寫進去的有效，另一台收到 `stock_conflict` 並保留草稿。更正是另寫一列「更正」，不刪原列。
-- 估值歷史：每次同步重算最近一段（上次寫到的前 3 天、最多 60 天、加上還是待補的點和版本本身的時點），行情晚到或更正時改同一列。手動價從盤點時點起生效；美元匯率用 10 天內的央行收盤匯率，沒有時只有「今天」的估值可以用帳本匯率。
+- 行情快取使用 KV。`px:d:<市場>:<日期>`、`px:days:<市場>` 保存全市場日檔與日期索引，`px:w` 快取追蹤代號近 260 個交易日的行情。`px:meta:<市場>:<日期>` 標記是否完整，`px:rev` 記錄更正，`fx:hist` 存匯率。私人美股另存於 `us:` 開頭的記錄，依授權隔離，從首次成功查價起累積收盤紀錄。
+- 股票版本、明細和異動會一起新增。更正會保留原始記錄。帳本更新使用 Google Sheets 的專案層級開發人員中繼資料，在同一次 `batchUpdate` 檢查與更新版本。不同裝置同時儲存時，已失效的股票版本會回報 `stock_conflict` 並保留草稿。
+- 每次同步會補估值歷史，包含版本起點、最近 3 天、缺值及更正。每次最多讀 60 份補價日檔、回寫 400 列。沒有完整行情時會保留先前的完整估值。手動價從盤點時點生效。美元優先用當時 10 天內的央行匯率，缺少時使用該版本已確認的匯率或當天的帳本匯率。
 - 改帳戶「目前餘額」：有紀錄的帳戶記一筆今天的「餘額調整」收入或支出（過去不動）；沒有紀錄的新帳戶直接設起始金額。生效時間用交易所當地的開盤、收盤時間（美股含夏令時間、提早收盤）。
-- 來源：TWSE OpenAPI `STOCK_DAY_ALL`、TPEx OpenAPI `tpex_mainboard_daily_close_quotes`、中央銀行 `FTDOpenData_Day`（都免費、政府資料開放授權）；美股 Massive grouped daily＋ticker 搜尋（Secret `MASSIVE_KEY`）。網址可以用環境變數 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL`、`MASSIVE_BASE` 換掉。
+- 上市使用 TWSE `STOCK_DAY_ALL`，上櫃使用 TPEx `tpex_mainboard_daily_close_quotes`，美元匯率使用中央銀行 `FTDOpenData_Day`。可用 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL` 指定來源。首次搜尋或查價時，缺少的資料會先嘗試載入。
 
-需要的設定：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（secret）、`ENC_KEY`（secret，32 bytes base64）、`APP_ORIGIN`、`REDIRECT_URI`，KV 綁定 `LEDGER`。美股行情另外要 `MASSIVE_KEY`（secret，選用）。步驟見 `publish.html`。
+### v78 測試與啟用
+
+1. 部署 `worker/worker.js` 到測試 Worker，綁定獨立 KV `LEDGER`。沿用既有 Google OAuth 設定方式，填入 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（Secret）、`ENC_KEY`（32 bytes base64，Secret）、`APP_ORIGIN` 和 `REDIRECT_URI`。測試站的 `config.js` 要指向同一台測試 Worker。用空白測試帳本，避免新舊 Worker 同時寫入同一帳本。完整流程見 `publish.html`。
+2. 保留每月備份排程，另加行情排程 `*/15 * * * *`。台股及匯率不用金鑰。只填總市值不會查價，逐檔才會自動更新。
+3. **私人美股選用**。將 Worker 的 `TGM_OWNER_EMAIL` 設為本人登入 App 的 Google 信箱。不要設定 `MASSIVE_KEY`。在「餘額 → 股票與 ETF → 逐檔輸入」按「連結免費美股收盤價 → 前往授權」，在 TGMCharts 核對代碼並同意，10 分鐘內回到 App。之後填代號和股數即可。金鑰加密存放於 Worker 的 KV。也可另設 `TGM_KEY` Secret 取代 App 授權，仍須設定 `TGM_OWNER_EMAIL`。切勿將金鑰寫入前端或提交到 Git。
+4. 以 `2330`、`0050`、`6488`、`AAPL` 各測一筆，核對日期、股數、匯率及帳本總額。美股取 [TGMCharts 官方收盤價](https://tgmcharts.com/developers/docs/summary) 的 `price.lastClose`，不使用盤中價。首次查價無法重建所有過去行情。額度用完或來源延遲時保留舊價並提示，沒有價格時可稍後再試。每次最多查 12 個新代號。排程分批更新，下一次同步時寫入帳本。
+5. 要停用 App 授權，在「已連結美股收盤價」選「中斷連結」，也可到 [TGMCharts 撤銷金鑰](https://tgmcharts.com/developers/keys)。若使用 Worker Secret，請從 Worker 移除。切換使用者或移除指定信箱前先中斷舊連結。
+
+依 [TGMCharts 方案](https://tgmcharts.com/developers/docs/authentication-and-limits) 與 [使用條款第 19 條](https://tgmcharts.com/terms)，2026-12-17 免費額度為每帳號每日 500 單位，可作個人或內部用途。**公開版請保留私人行情限制**。如需對其他使用者顯示，須先確認授權。原有 Massive 日檔及搜尋保留為獨立選項，僅在有適用授權時設定 `MASSIVE_KEY` 與選用的 `MASSIVE_BASE`。
 
 ## 本機開發
 
 沒有 build。在這個資料夾跑任何靜態伺服器，例如 `python3 -m http.server 8765`，打開 http://localhost:8765 。`config.js` 要填好登入伺服器和 Google 的公開設定；本機測試可以把 `api` 指向本機跑的 Worker。
+
+### 驗證
+
+在專案根目錄用 Node.js 22 或更新版本執行。瀏覽器測試需要 Playwright 和 Chrome，測試帳本與美股授權都是模擬資料。最後一個指令會連線到證交所、櫃買中心與央行，不會寫入 Google 試算表。
+
+```sh
+node --test tests/worker-ledger.cjs tests/us-quotes.cjs
+node tests/quotes.cjs
+node tests/stock-panel.cjs
+node tests/sync-drafts.cjs
+node tests/live-tw.cjs
+```
 
 ## 授權
 

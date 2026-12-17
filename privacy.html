@@ -37,7 +37,7 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <main>
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
-<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 3 版）</div></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 4 版）</div></div></header>
 <p class="lead">「Maneki Neko」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
 <h2>我們會用到哪些資料</h2>
 <ul>
@@ -53,11 +53,13 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <li>App 設定：是否開啟每月備份和上次備份日期、每月總預算、「預算不計有標籤的支出」。</li>
 <li>自動記帳：網址用的隨機代碼；學到的「卡片 → 帳戶」對照（Apple Pay 的卡片名稱或卡號末四碼，對到你的帳戶名稱；不含完整卡號）；最近 100 筆自動記帳通知裡的交易序號（用來分辨是不是同一筆）。</li>
 <li>共享旅行：見下一段。</li>
-<li>股市行情：公開的台股、美股每日開盤價和收盤價、美元匯率（大家共用，跟你是誰無關）。</li>
+<li>行情伺服器會快取台股開盤價、收盤價、美元匯率及需要更新的代號。啟用私人美股行情後，還會保存下方說明的授權及行情資料。</li>
 </ul>
-<p>你的記帳內容只會在處理你的要求時經過伺服器，不會被保存。還沒上傳的紀錄只存在你的手機上。</p>
+<p>伺服器處理記帳要求時會讀取你的帳本。除了本頁列出的資料，不另存你的交易明細。尚未上傳的紀錄保存在你使用的裝置上。</p>
 <h2>股票與 ETF</h2>
-<p>你填的股票市值、持股代號和股數、估值歷史，都存在<b>你自己的記帳表</b>裡，不會進共享旅行。搜尋股票時，台股在伺服器自己的清單裡找，不送出去；只有含英文字母的美股搜尋，在有設定美股行情服務時才會把搜尋字送到該服務（Massive）。查價格時，伺服器用自己存的公開行情計算，不會把你的股數、市值或 Google 帳戶送給任何行情來源。</p>
+<p>股票市值、股數、持股明細和估值歷史存放在<b>你自己的記帳表</b>裡，不會進入共享旅行。台股搜尋在我們的伺服器完成。查價時我們不會把你的股數、市值、記帳表或 Google 帳戶傳給行情服務。</p>
+<p>私人美股行情由 <a href="https://tgmcharts.com/" target="_blank" rel="noopener noreferrer">TGMCharts</a> 提供。連結時，你會在該網站登入並確認授權。伺服器以加密方式保存授權金鑰，查價時只傳送美股代號及必要的授權資訊。如果改用 Massive，搜尋美股時會將搜尋字傳給該服務。</p>
+<p>為了在你關閉 App 後也能更新美股收盤價，伺服器會用雜湊識別碼區分帳號和帳本。追蹤清單只記代號，最後寫入 120 天後到期。該帳號的美股行情快取在各代號最後寫入 180 天後到期。中斷連結或刪除登入資料會移除 App 取得的金鑰，停止自動查價。上述快取到期後自動清除，帳本裡的歷史估值會保留。你也可以到 <a href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">TGMCharts 管理授權</a>撤銷金鑰。</p>
 <h2>共享旅行（旅伴分帳）</h2>
 <p>你可以邀請旅伴用他們自己的 Google 帳戶一起記一趟旅行的分帳。共享時：</p>
 <ul>
@@ -68,7 +70,7 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 </ul>
 <h2>如何刪除</h2>
 <ul>
-<li><b>刪除登入資料</b>：在 App 的設定按「刪除我的登入資料」（要先上傳完手機上的紀錄）。伺服器上上面列的你的資料會刪除，並撤銷 App 的 Google 授權；共享旅行照上一段處理。</li>
+<li><b>刪除登入資料</b>：在 App 的設定按「刪除我的登入資料」（要先上傳完手機上的紀錄）。伺服器會刪除你的登入資料，並撤銷 App 的 Google 授權。行情快取與共享旅行依上方說明處理。</li>
 <li><b>只撤銷授權</b>：到 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google 帳戶的第三方存取權</a> 移除「Maneki Neko」。App 之後無法再讀寫你的記帳表；伺服器上的登入資料要用上一項才會刪除。</li>
 <li><b>你的記帳表和備份</b>都在你自己的雲端硬碟，不會因為上面兩項被刪，要留要刪由你決定。</li>
 </ul>
