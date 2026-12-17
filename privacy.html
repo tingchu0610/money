@@ -37,7 +37,7 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <main>
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
-<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 5 版）</div></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 6 版）</div></div></header>
 <p class="lead">「Maneki Neko」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
 <h2>我們會用到哪些資料</h2>
 <ul>
@@ -54,13 +54,13 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <li>App 設定：是否開啟每月備份和上次備份日期、每月總預算、「預算不計有標籤的支出」。</li>
 <li>自動記帳：網址用的隨機代碼；學到的「卡片 → 帳戶」對照（Apple Pay 的卡片名稱或卡號末四碼，對到你的帳戶名稱；不含完整卡號）；最近 100 筆自動記帳通知裡的交易序號（用來分辨是不是同一筆）。</li>
 <li>共享旅行：見下一段。</li>
-<li>行情伺服器會快取台股開盤價、收盤價、美元匯率及需要更新的代號。啟用私人美股行情後，還會保存下方說明的授權及行情資料。</li>
+<li>伺服器會快取台股開盤價與收盤價、美股每日收盤價和美元匯率，供使用者共同查價。這些公開報價不包含個人持股。</li>
 </ul>
 <p>伺服器處理記帳要求時會讀取你的帳本。除了本頁列出的資料，不另存你的交易明細。尚未上傳的紀錄保存在你使用的裝置上。</p>
 <h2>股票與 ETF</h2>
 <p>股票市值、股數、持股明細和估值歷史存放在<b>你自己的記帳表</b>裡，不會進入共享旅行。台股搜尋在我們的伺服器完成。查價時我們不會把你的股數、市值、記帳表或 Google 帳戶傳給行情服務。</p>
-<p>私人美股行情由 <a href="https://tgmcharts.com/" target="_blank" rel="noopener noreferrer">TGMCharts</a> 提供。連結時，你會在該網站登入並確認授權。伺服器以加密方式保存授權金鑰，查價時只傳送美股代號及必要的授權資訊。如果改用 Massive，搜尋美股時會將搜尋字傳給該服務。</p>
-<p>為了在你關閉 App 後也能更新美股收盤價，伺服器會用雜湊識別碼區分帳號和帳本。追蹤清單只記代號，最後寫入 120 天後到期。該帳號的美股行情快取在各代號最後寫入 180 天後到期。中斷連結或刪除登入資料會移除 App 取得的金鑰，停止自動查價。上述快取到期後自動清除，帳本裡的歷史估值會保留。你也可以到 <a href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">TGMCharts 管理授權</a>撤銷金鑰。</p>
+<p>伺服器定期從 <a href="https://www.dolthub.com/repositories/post-no-preference/stocks" target="_blank" rel="noopener noreferrer">DoltHub · post-no-preference/stocks</a> 下載當日美股代號及收盤價，按日期整理後供查詢。你不需要另外授權。伺服器不會把你的搜尋字、持股或帳戶資料送到 DoltHub。</p>
+<p>曾用舊版連結 TGMCharts 的使用者，原有加密金鑰已停止用於查價。你可至 <a href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">TGMCharts 管理授權</a>撤銷金鑰。刪除 App 登入資料也會移除伺服器保存的該帳號金鑰。舊版以雜湊識別的代號追蹤清單與個別行情快取，分別自最後寫入起 120 天與 180 天後到期。</p>
 <h2>共享旅行（旅伴分帳）</h2>
 <p>你可以邀請旅伴用他們自己的 Google 帳戶一起記一趟旅行的分帳。共享時：</p>
 <ul>

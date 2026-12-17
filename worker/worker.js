@@ -10,12 +10,13 @@
  *   ENC_KEY               32 bytes 的 base64 字串（Secret），用來加密存放的 Google 授權
  *   APP_ORIGIN            App 網址，例如 https://money.example.com
  *   REDIRECT_URI          登入回來的頁面，例如 https://money.example.com/auth.html
- *   TGM_OWNER_EMAIL       選用。私人美股行情只開放給這一個 Google 帳號，App 授權或設 TGM_KEY Secret
+ *   DOLT_US               正式站依 APP_ORIGIN 預設使用公開日收盤價。其他站可設為 daily，設 off 可停用。
+ *   TGM_OWNER_EMAIL       舊版私人來源。啟用 DoltHub 時不會使用此帳號或其金鑰。
  * KV 命名空間綁定：LEDGER
  * 股價每 15 分鐘檢查一次。備份排程為 0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.14';
+const VERSION = '2026-12-17.16';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -843,7 +844,7 @@ function snapshot(m, u) {
 /* ---------- 股票與 ETF ---------- */
 const MODE_TO = { manual: '手填', hold: '逐檔', archive: '封存' }, MODE_FROM = { '手填': 'manual', '逐檔': 'hold', '封存': 'archive' };
 const ADJ_TO = { split: '拆分', settle: '交割' }, ADJ_FROM = { '拆分': 'split', '交割': 'settle' };
-const SYM_RE = /^(TW|TWO|US):[A-Z0-9][A-Z0-9.\-]{0,11}$/;
+const SYM_RE = /^(?:(?:TW|TWO):[A-Z0-9][A-Z0-9.-]{0,11}|US:[A-Z0-9][A-Z0-9.$-]{0,11})$/;
 const dec = v => { const n = Number(v); return isFinite(n) ? n : NaN; };
 const decPlaces = v => { const s = str(v); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; };
 const r2 = n => Math.round(n * 100) / 100;
@@ -1021,12 +1022,139 @@ async function marketFetch(url, init = {}, timeout = 9000) {
   return r;
 }
 const TGM_API = 'https://tgmcharts.com/api/v1';
+// 只讀固定的公開美股資料集。開關只採用 Worker 設定，不採用請求標頭或使用者的帳號。
+// post-no-preference/stocks https://www.dolthub.com/repositories/post-no-preference/stocks
+// 僅擷取日收盤及代號，轉為按日查詢。選材與編排依 https://creativecommons.org/licenses/by-sa/4.0/
+const hasDolt = env => env.DOLT_US === 'daily' || env.DOLT_US === 'stage-v85' ||
+  (env.DOLT_US == null && env.APP_ORIGIN === 'https://money.doublebearstudio.com');
+const DOLT_INDEX = 'dolt85:US:index', DOLT_LIMIT = 18000;
+const doltSymbol = s => /^[A-Z0-9][A-Z0-9.$-]{0,11}$/.test(s);
+const doltAlias = s => /^BRK-[AB]$/.test(s) ? s.replace('-', '.') : s;
+function doltDate(d, now) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(d)) return false;
+  const t = Date.parse(d+'T12:00:00Z');
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0,10)===d &&
+    isWeekday('America/New_York',t) && evAt('US',d,'c') <= new Date(now).toISOString();
+}
+async function doltSQL(sql) {
+  const url='https://www.dolthub.com/api/v2/databases/post-no-preference/stocks/sql?ref=master&limit='+DOLT_LIMIT+'&timeout_ms=55000&q='+encodeURIComponent(sql);
+  const r=await marketFetch(url,{headers:{Accept:'application/json'}},65000);
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  if(Number(r.headers.get('content-length'))>1600000)throw new Error('oversize');
+  const s=await r.text();
+  if(s.length>1600000)throw new Error('oversize');
+  const j=JSON.parse(s)?.data;
+  if(j?.status!=='success'||!Array.isArray(j.rows))throw new Error('query');
+  return j.rows;
+}
+// 以日期和代號讀取行情。不接受客戶端提供 SQL 或持股清單，查詢時不回傳使用者資訊。
+async function doltReadDay(d, now) {
+  if(!doltDate(d,now))throw new Error('date');
+  const [totals,rows]=await Promise.all([
+    doltSQL("SELECT COUNT(*) FROM ohlcv WHERE date='"+d+"'"),
+    doltSQL("SELECT act_symbol, close FROM ohlcv WHERE date='"+d+"' ORDER BY act_symbol LIMIT "+DOLT_LIMIT)
+  ]);
+  const count=Number(totals[0]?.[0]);
+  if(!count)return null;
+  if(!Number.isInteger(count)||count<9000||count>=DOLT_LIMIT)throw new Error('count');
+  return {d,rows,count};
+}
+async function doltStore(env,day,now) {
+  const {d,rows,count}=day;
+  if(!hasDolt(env)||!doltDate(d,now)||!Array.isArray(rows)||rows.length!==count||count<9000||count>=DOLT_LIMIT)throw new Error('incomplete');
+  const names=new Set(), parts=['\n'];
+  for(const row of rows){
+    if(!Array.isArray(row)||row.length!==2)throw new Error('row');
+    const [code,raw]=row;
+    if(typeof code!=='string'||(typeof raw!=='number'&&(typeof raw!=='string'||!/^\d+(?:\.\d+)?$/.test(raw))))throw new Error('row');
+    const price=Number(raw);
+    if(!doltSymbol(code)||names.has(code)||!(price>0)||!Number.isFinite(price)||price>=1e9)throw new Error('row');
+    names.add(code);parts.push(code+'='+price+'\n');
+  }
+  if(!['AAPL','NVDA','MSFT','SPY','QQQ','VOO'].every(k=>names.has(k)))throw new Error('missing');
+  const before=(await getJ(env,DOLT_INDEX))||[];
+  if(before.at(-1)?.n && count < before.at(-1).n*0.94)throw new Error('short');
+  const packed=parts.join(''), key='dolt85:US:'+d+':'+(await sha(packed)).slice(0,18);
+  const record={d,n:count,key,got:new Date(now).toISOString()};
+  // 先存新檔再公布索引。KV 的跨節點傳播可能延遲，仍保留前一日可用檔案。
+  await env.LEDGER.put(key,packed,{expirationTtl:430*86400});
+  const history=(await getJ(env,DOLT_INDEX))||[];
+  const days=history.filter(x=>x.d!==d).concat(record).sort((a,b)=>a.d.localeCompare(b.d)).slice(-260);
+  await putJ(env,DOLT_INDEX,days);
+  return {mk:'US',src:'DoltHub',ok:true,d,n:count,expected:expectedQuote('US',now),fresh:d>=expectedQuote('US',now)};
+}
+async function doltDaily(env,now,force=false) {
+  if(!hasDolt(env))return;
+  const local=localDate(TZ,now), hm=localHM(TZ,now), target=quoteWeekday(local,-1);
+  const index=await getJ(env,DOLT_INDEX)||[], latest=index.at(-1);
+  // 美股通常次日台灣 13:30 左右發布。紐約週五收盤於台灣週六取得。
+  if(!force&&latest?.d>=target&&!await env.LEDGER.get('dolt85:catchup'))return;
+  if(!force&&latest&&(hm<'13:35'||(hm>='16:00'&&!hm.endsWith(':00'))))return;
+  if(!force&&await env.LEDGER.get('dolt85:retry:'+target))return;
+  let d=target;
+  try{
+    // 休市或中斷數日後先找最新可用日，後續排程再補缺日。
+    // 只用公開提交記錄判斷可能已公布的日期，實際價格與筆數各自由行情表核對。
+    const changes=await doltSQL('SELECT message FROM dolt_log LIMIT 18');
+    const valid=[...new Set(changes.map(r=>/^ohlcv (\d{4}-\d\d-\d\d) update\b/.exec(String(r[0]))?.[1])
+      .filter(x=>x&&x<=target&&doltDate(x,now)))].sort().reverse();
+    if(!valid.length)valid.push(target);
+    const pending=valid.filter(x=>!index.some(y=>y.d===x)&&(!index.length||x>index[0].d));
+    if(force)d=valid[0];
+    else if(pending.length){
+      d=pending[0];
+      if(index.length&&pending.length>1)await putJ(env,'dolt85:catchup',true,86400);
+      else if(await env.LEDGER.get('dolt85:catchup'))await env.LEDGER.delete('dolt85:catchup');
+    }else{
+      await putJ(env,'dolt85:retry:'+target,true,hm>='16:00'?3300:780);
+      return {mk:'US',src:'DoltHub',ok:true,d:latest?.d||'',expected:target,n:latest?.n||0,fresh:false};
+    }
+    const data=await doltReadDay(d,now);
+    if(!data)throw new Error('empty');
+    return await doltStore(env,data,now);
+  }catch(e){
+    const reason=/^(date|query|oversize|count|missing|row|empty|short|incomplete|HTTP \d{3})$/.test(e.message)?e.message:'unavailable';
+    return {mk:'US',src:'DoltHub',ok:false,expected:target,d:latest?.d||'',n:latest?.n||0,primaryIssue:reason,fresh:false};
+  }
+}
+async function doltEvents(ctx,symbol,from,to,needs) {
+  const code=doltAlias(symbol), wanted=new Set(), days=await ctx.doltIndex(), out=[];
+  if(!doltSymbol(code))return out;
+  function pick(t){
+    let lo=0,hi=days.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(evAt('US',days[mid].d,'c')<=t)lo=mid+1;else hi=mid}
+    if(lo)wanted.add(lo-1)
+  }
+  if(needs?.length){for(const t of needs)pick(t)}
+  else {pick(from);pick(to);if(from!==to)days.forEach(({d},i)=>{const t=evAt('US',d,'c');if(t>=from&&t<=to)wanted.add(i)})}
+  const seen=new Map();
+  for(const i of [...wanted].sort((a,b)=>b-a)){
+    for(let j=i;j>=Math.max(0,i-4);j--){
+      if(seen.get(j))break;
+      if(seen.has(j))continue;
+      seen.set(j,false);
+      const file=await ctx.doltFile(days[j]);
+      if(!file)continue;
+      const marker='\n'+code+'=', pos=file.indexOf(marker);
+      if(pos===-1)continue;
+      const start=pos+marker.length, price=Number(file.slice(start,file.indexOf('\n',start)));
+      const d=days[j].d;
+      if(price>0&&Number.isFinite(price)){
+        seen.set(j,true);
+        out.push({at:evAt('US',d,'c'),d,p:price,s:'c'});
+        break;
+      }
+    }
+  }
+  return out.sort((a,b)=>a.at.localeCompare(b.at));
+}
 const tgmOwner = env => str(env.TGM_OWNER_EMAIL).trim().toLowerCase();
 const tgmAllowed = (env, u) => !!tgmOwner(env) && u?.googleEmailVerified !== false && tgmOwner(env) === str(u && u.email).trim().toLowerCase();
 const tgmSlot = async env => 'us:link:' + await sha(tgmOwner(env));
 async function quoteAccess(env, user, cron = false) {
   // 每個請求各自建立設定，避免在共享 env 上留下上一位使用者的授權。
   const e = { ...env, LEDGER: env.LEDGER, TGM_KEY: '', usCanLink: false };
+  if (hasDolt(env)) return { ...e, MASSIVE_KEY:'', usCanLink:false };
   if (!tgmOwner(env) || (!cron && !tgmAllowed(env, user))) return e;
   e.usCanLink = !env.TGM_KEY;
   let key = str(env.TGM_KEY).trim();
@@ -1041,7 +1169,7 @@ async function quoteAccess(env, user, cron = false) {
   return e;
 }
 async function usLink(env, u, body) {
-  if (!tgmAllowed(env, u) || env.TGM_KEY) throw new AppError('forbidden', 403);
+  if (hasDolt(env) || !tgmAllowed(env, u) || env.TGM_KEY) throw new AppError('forbidden', 403);
   const slot = await tgmSlot(env);
   if (body.action === 'usUnlink') {
     await env.LEDGER.delete(slot);
@@ -1243,7 +1371,22 @@ function pxCtx(env) {
       }
       return get(k);
     },
-    days: async mk => mk === 'US' && env.TGM_KEY ? [...ctx.usDays].sort() : (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [],
+    doltIndex: async () => await get(DOLT_INDEX)||[],
+    async doltFile(entry) {
+      const k=entry.key;
+      if(!c.has(k)){
+        if(ctx.budget<=0){if(!ctx.gaps.has('US'))ctx.gaps.set('US',new Set());ctx.gaps.get('US').add(entry.d);return null}
+        ctx.budget--;
+        c.set(k,env.LEDGER.get(k))
+      }
+      const file=await c.get(k);
+      if(!file){
+        if(!ctx.gaps.has('US'))ctx.gaps.set('US',new Set());
+        ctx.gaps.get('US').add(entry.d)
+      }
+      return file;
+    },
+    days: async mk => mk==='US' && hasDolt(env) ? (await ctx.doltIndex()).map(x=>x.d) : mk === 'US' && env.TGM_KEY ? [...ctx.usDays].sort() : (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [],
     revisions: async mk => (await get('px:rev:' + mk)) || [],
     w: async mk => (mk==='TWO' && await get('px:w:TWO')) || (await get('px:w')) || { s: {}, t: {} } };
   return ctx;
@@ -1253,6 +1396,7 @@ const PX_W = 260;
 /** 某一檔的價格事件（生效時間由小到大）。有追蹤序列就用序列；沒有（新加入、補登很久以前）才讀當天全市場清單 */
 async function eventsFor(ctx, id, tMin, tMax, needs) {
   const [mk, code] = id.split(':'), out = [];
+  if (mk==='US' && hasDolt(ctx.env)) return doltEvents(ctx,code,tMin,tMax,needs);
   if (mk === 'US' && ctx.env.TGM_KEY) {
     for (const [d, , p] of await usSeries(ctx, id)) out.push({ at: evAt('US', d, 'c'), p, d, s: 'c' });
     return out;
@@ -1341,7 +1485,7 @@ async function stockBackfill(ctx, m, ledgerUsd) {
       if (ctx.env.TGM_KEY) await warmUs(ctx, hs.map(h => h.id), nowMs, true);
       // 要算的時點：版本本身、這一版生效期間每個交易日的開盤和收盤（從日期索引來，不用讀行情）、美股的匯率時點
       const all = new Set([v.at]), mks = new Set(hs.map(x => str(x.id).toUpperCase().split(':')[0]));
-      for (const mk of mks) { if (!PX_T[mk]) continue; for (const d of await ctx.days(mk)) for (const s of (mk === 'US' && ctx.env.TGM_KEY ? ['c'] : ['o','c'])) { const a = evAt(mk, d, s); if (a > v.at && a < end && a <= now) all.add(a); } }
+      for (const mk of mks) { if (!PX_T[mk]) continue; for (const d of await ctx.days(mk)) for (const s of (mk === 'US' && (ctx.env.TGM_KEY||hasDolt(ctx.env)) ? ['c'] : ['o','c'])) { const a = evAt(mk, d, s); if (a > v.at && a < end && a <= now) all.add(a); } }
       if (mks.has('US')) for (const [d] of await ctx.fx()) { const a = fxAtT(d); if (a > v.at && a < end && a <= now) all.add(a); }
       // 已經完整寫過的舊時點不再算；最近 3 天和還是待補的每次都重算（行情晚到、更正）
       const mine = new Map(st.val.filter(x => x.hid === v.id).map(x => [x.at, x])), lastAt = [...mine.keys()].sort().pop() || '';
@@ -1358,7 +1502,7 @@ async function stockBackfill(ctx, m, ledgerUsd) {
       for (const mk of mks) if (ctx.gaps.has(mk)) {
         let j = 0; const ds = await ctx.days(mk);
         for (const t of need) {
-          while (j < ds.length && evAt(mk, ds[j], 'o') <= t) j++;
+          while (j < ds.length && evAt(mk, ds[j], mk==='US'&&hasDolt(ctx.env)?'c':'o') <= t) j++;
           if (j && ctx.gaps.get(mk).has(ds[j-1])) blocked.add(t);
         }
       }
@@ -1425,7 +1569,7 @@ async function stockSearch(env, raw) {
   }
   let us = '';
   // 只有含英文字母的才查美股；台股代號（純數字）不送出去
-  if (env.MASSIVE_KEY && /[A-Z]/.test(q) && !/^\d{4,6}[A-Z]?$/.test(q) && /^[A-Z0-9 .\-&]{1,20}$/.test(q)) {
+  if (!hasDolt(env) && env.MASSIVE_KEY && /[A-Z]/.test(q) && !/^\d{4,6}[A-Z]?$/.test(q) && /^[A-Z0-9 .\-&]{1,20}$/.test(q)) {
     try {
       const r = await marketFetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v3/reference/tickers?market=stocks&active=true&limit=10&search=' + encodeURIComponent(q) + '&apiKey=' + env.MASSIVE_KEY);
       if (r.ok) { const j = await r.json(), ds = await ctx.days('US'), d = ds[ds.length - 1], f = d && await ctx.day('US', d);
@@ -1433,6 +1577,12 @@ async function stockSearch(env, raw) {
           out.push({ sc: tk === q ? 0 : tk.startsWith(q) ? 1 : 2, id: 'US:' + tk, mk: 'US', code: tk, name: str(x.name).slice(0, 60), cur: 'USD', p: p ? (p[1] || p[0]) : null, d: p ? d : '' }); } }
       else us = r.status === 429 ? '美股搜尋太頻繁，請稍後再試' : '美股搜尋暫時不能用';
     } catch (e) { us = '美股搜尋暫時不能用'; }
+  } else if (hasDolt(env)) {
+    const code=doltAlias(q);
+    if (/^[A-Z]/.test(code)&&doltSymbol(code)) {
+      const price=await priceAt(ctx,'US:'+code,new Date().toISOString());
+      out.push({sc:0,id:'US:'+code,mk:'US',code,name:'',cur:'USD',p:price?.p||null,d:price?.d||''});
+    }
   } else if (env.TGM_KEY) {
     if (TGM_ID.test('US:' + q)) out.push({ sc: 0, id: 'US:' + q, mk:'US', code:q, name:'', cur:'USD', p:null, d:'' });
   } else if (!env.MASSIVE_KEY) us = 'off';
@@ -1461,11 +1611,12 @@ async function quoteMeta(env, ctx) {
       ctx.usNotice = pause.notice; ctx.usAuthExpired = !!pause.auth;
     }
   }
+  const daily=hasDolt(env)?(await ctx.doltIndex()).at(-1):null;
   const now = Date.now(), expected = Object.fromEntries(Object.keys(PX_PUBLISH).map(mk => [mk,expectedQuote(mk, now)]));
-  return { expected, tw: await last('TW'), two: await last('TWO'), us: (env.TGM_KEY || env.MASSIVE_KEY) ? await last('US') : '', fx: fx.length ? fx[fx.length - 1][0] : '', fxRate: fx.length ? fx[fx.length - 1][1] : 0,
-    twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!(env.TGM_KEY || env.MASSIVE_KEY),
-    usSource: env.TGM_KEY ? 'TGMCharts' : env.MASSIVE_KEY ? 'Massive' : '',
-    usAuthExpired: !!ctx.usAuthExpired, usCanLink: !!env.usCanLink, usNotice: ctx.usNotice || '', after: '盤後更新' };
+  return { expected, tw: await last('TW'), two: await last('TWO'), us: hasDolt(env) ? (daily?.d||'') : (env.TGM_KEY || env.MASSIVE_KEY) ? await last('US') : '', fx: fx.length ? fx[fx.length - 1][0] : '', fxRate: fx.length ? fx[fx.length - 1][1] : 0,
+    twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: hasDolt(env) ? (daily?.got||'') : ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: hasDolt(env)||!!(env.TGM_KEY || env.MASSIVE_KEY),
+    usSource: hasDolt(env) ? 'DoltHub' : env.TGM_KEY ? 'TGMCharts' : env.MASSIVE_KEY ? 'Massive' : '',
+    usAuthExpired: !!ctx.usAuthExpired, usCanLink: !hasDolt(env)&&!!env.usCanLink, usNotice: ctx.usNotice || '', after: '盤後更新' };
 }
 /** 記下每個來源最後一次「取得」的時間（和市場日期分開） */
 async function pxMeta(env, mk, d, done) {
@@ -1742,11 +1893,14 @@ async function runQuotes(env, nowMs) {
       if (r) log.push({ ...r, mk:'FX' });
     }
   }
-  if (tgmOwner(env) && isWeekday(N, nowMs) && localHM(N, nowMs) >= '17:15') {
+  if(hasDolt(env)){
+    const daily=await safe(()=>doltDaily(env,nowMs));
+    if(daily)log.push({...daily,mk:'US',src:'DoltHub'});
+  }else if (tgmOwner(env) && isWeekday(N, nowMs) && localHM(N, nowMs) >= '17:15') {
     const r = await safe(() => scheduledUs(env, nowMs));
     if (r && (r.n || !r.ok)) log.push({ ...r, mk:'US' });
   }
-  if (env.MASSIVE_KEY) {
+  if (!hasDolt(env) && env.MASSIVE_KEY) {
     // 美股：收盤後抓當天；免費方案當天的資料可能晚一點才有，所以也補最近兩個交易日
     const cands = []; for (let k = 0; k < 4 && cands.length < 3; k++) { const ms = nowMs - k * 864e5; if (isWeekday(N, ms) && (k > 0 || localHM(N, ms) >= '20:15')) cands.push(localDate(N, ms)); }   // 免費方案的當天資料美東 20:15 後才有
     let calls = 0;
@@ -2565,7 +2719,7 @@ async function api(env, body, origin, ctx) {
     const ids = hs.map(x => str(x?.id).toUpperCase());
     await warmUs(pc, ids);
     let usd = 0;
-    if (ids.some(id => TGM_ID.test(id))) {
+    if (ids.some(id => id.startsWith('US:')&&SYM_RE.test(id))) {
       // 有當時有效的官方匯率就完全不讀表。需要帳本匯率時才讀取最新值。
       const f = await fxAt(pc, t), f2 = await fxAt(pc, now);
       if (!f || Date.parse(t)-Date.parse(f.at)>=10*864e5 || !f2 || Date.now()-Date.parse(f2.at)>=10*864e5)

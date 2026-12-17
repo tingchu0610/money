@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v84">
+<meta name="build" content="ledger-v85">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -497,6 +497,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .stpv{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 4px;font-size:15px}.stpv b{font-size:20px}
 .sterr{color:var(--acc);font-size:14px;margin:6px 2px 0;font-weight:600}
 .price-credit{display:inline-block;font-size:12px;line-height:1.5;padding:4px 0;color:var(--mute);text-underline-offset:3px}
+.price-credit a{color:inherit;white-space:nowrap}
 #nwSource .price-credit{color:var(--heroMute);margin-top:5px}
 #stMeta .price-credit{display:block;width:max-content;max-width:100%}
 #stSetNote{color:var(--acc)}
@@ -1629,7 +1630,8 @@ function drawTrends(){$('trWrap').hidden=!F('trends');$('nwWrap').hidden=!F('tre
   $('nwNow').textContent=(nowM?'現在 ':M+' 月底 ')+netLabel(pts[N][2]);
   $('nwCap').textContent=stk.v.length?'每月底的帳戶總和。股票依當時估值，其他外幣帳戶依目前匯率換算。':'每月底的帳戶總和。外幣依目前匯率換算。';
   if(warning)$('nwCap').textContent+=' '+warning+'。';
-  if(usesTgm()&&Object.values(stk.h||{}).some(holdsUS))$('nwCap').insertAdjacentHTML('beforeend',' '+tgmCredit());
+  const credit=usCredit();
+  if(credit&&Object.values(stk.h||{}).some(holdsUS))$('nwCap').insertAdjacentHTML('beforeend',' '+credit);
   $('nwChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="近 12 個月淨資產走勢"><polyline points="${line}" fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${pts.map((p,i)=>{const[x,y]=xy(i,p[1]);return `<circle cx="${x}" cy="${y}" r="${i===N?4:2.4}" fill="${i===N?'var(--acc)':'var(--card)'}" stroke="var(--acc)" stroke-width="1.5"><title>${p[0]}月底 ${money(p[1])}</title></circle>`+((N>6?(N-i)%2===0:true)?`<text x="${x}" y="${H-2}" text-anchor="middle">${p[0]}月</text>`:'')}).join('')}<text x="${lx}" y="${ly-9}" text-anchor="end" style="fill:var(--ink);font-weight:600">${kfmt(pts[N][1])}</text></svg>`}
 $('trChips').addEventListener('click',e=>{const b=e.target.closest('[data-tc]');if(!b)return;trCat=b.dataset.tc;drawTrends()});
 function grouped(list,pend){
@@ -1821,12 +1823,12 @@ function renderBal(){const b=balances();
   $('nwL').textContent=subtotalLabel(-w.knownLiabilities,w.debtGap,'待補匯率');
   $('nwFx').hidden=!warning;$('nwFx').textContent=warning;
   const src=$('nwSource'),v=effV();
-  src.hidden=!(v&&v.mode==='hold'&&holdsUS(stk.h[v.id])&&usesTgm());
-  src.innerHTML=src.hidden?'':tgmCredit()}
+  const credit=v&&v.mode==='hold'&&holdsUS(stk.h[v.id])?usCredit():'';
+  src.hidden=!credit;src.innerHTML=credit}
 // 私人行情只在管理帳號的進階設定中操作，短效票券僅留在本頁記憶體。
 let usFlow=null,usResult=null;
 const usExpired=(meta,notice='')=>!!meta.usAuthExpired||/授權失效/.test(notice||meta.usNotice||'');
-const usAdminReady=()=>!!(cfg?.g&&cfg.sheet&&!needLogin&&activeBook()&&server.book===bookKey('')&&server.quotes?.usCanLink===true);
+const usAdminReady=()=>!!(cfg?.g&&cfg.sheet&&!needLogin&&activeBook()&&server.book===bookKey('')&&server.quotes?.usCanLink===true&&server.quotes.usSource!=='DoltHub');
 const usCurrent=f=>!!f&&f===usFlow&&sameBook(f.origin)&&usAdminReady();
 function stopUsFlow(message='',linked){
   const f=usFlow;usFlow=null;
@@ -1933,8 +1935,15 @@ $('usLink').addEventListener('click',async e=>{
   }catch(e){if(usCurrent(f))stopUsFlow(e.message||'暫時無法連結美股行情')}
   finally{drawUsLink()}
 });
-function tgmCredit(){return '<a class="price-credit" href="https://tgmcharts.com/" rel="noopener noreferrer" target="_blank">行情由 TGMCharts 提供</a>'}
-function usesTgm(meta){return (meta||(server&&server.quotes)||{}).usSource==='TGMCharts'}
+function usCredit(meta=server?.quotes){
+  if(meta?.usSource==='TGMCharts')return '<a class="price-credit" href="https://tgmcharts.com/" rel="noopener noreferrer" target="_blank">行情由 TGMCharts 提供</a>';
+  if(meta?.usSource==='DoltHub')return '<span class="price-credit">收盤資料擷取自 <a href="https://www.dolthub.com/repositories/post-no-preference/stocks" title="post-no-preference/stocks" rel="noopener noreferrer" target="_blank">DoltHub</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener noreferrer" target="_blank">CC BY-SA 4.0</a></span>';
+  return ''
+}
+function stSymbol(raw,meta){
+  const code=raw.toUpperCase();
+  return meta?.usSource==='DoltHub'&&/^BRK-[AB]$/.test(code)?code.replace('-','.'):code
+}
 function holdsUS(l){return (l||[]).some(x=>String(x.id||'').startsWith('US:'))}
 // ---------- 股票與 ETF：編輯面板 ----------
 // 股票的日期一律用台北時間（帳本的日期），不受手機時區影響
@@ -2287,8 +2296,9 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   if(L.length)$('stList').insertAdjacentHTML('beforeend',`<div class="hsum"><span>持股市值 · ${L.length} 檔</span><b class="num">${sumTxt}</b></div>${hint?'<p class="hint">'+esc(hint)+'</p>':''}`);
   const symbols=new Set(L.map(x=>x.mk));
   const md=d=>d?String(d).slice(5,10).replace('-','/'):'';
-  const sharing=hasUS&&usesTgm(m);
-  $('stQHint').textContent=m.usOn?'輸入代號看收盤價，選取後填股數。':'台股自動查價，美股請填美元單價。';
+  const credit=hasUS?usCredit(m):'';
+  $('stQHint').textContent=m.usSource==='DoltHub'?'美股採最近可用的交易日收盤價，可能隔天下午才公布。':
+    m.usOn?'輸入代號看收盤價，選取後填股數。':'台股自動查價，美股請填美元單價。';
   const prices=[],lines=[];
   for(const mk of symbols){
     const group=L.filter(x=>x.mk===mk),manual=group.every(x=>rowPrices.get(x)?.src==='手動價');
@@ -2314,13 +2324,14 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   if(L.some(x=>x.mp))lines.push('有更新的市場行情後，會改用新價格。');
   lines.push('收盤後更新，供估算資產使用。');
   const notice=known?.usNotice||known?.meta?.usNotice||m.usNotice||'';
-  const msg=!hasUS?'':usExpired(m,notice)?'美股行情暫時無法更新。':notice;
+  const linkNotice=usExpired(m,notice)||(m.usSource==='DoltHub'&&/授權|連結/.test(notice));
+  const msg=!hasUS?'':linkNotice?'美股行情暫時無法更新。':notice;
   const expanded=$('stMetaD')?.open;
   $('stMeta').innerHTML=L.length?
     (st.qErr?'行情暫時讀不到，可稍後重試。':`<details id="stMetaD"${expanded?' open':''}><summary>${esc(prices.join(' · '))} ›</summary><ul>${lines.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></details>`)+
     (msg?'<span>'+esc(msg)+'</span> ':'')+
     '<button type="button" class="lnk" id="stRef">'+(st.qErr?'重試':'重新讀取')+'</button>'+
-    (sharing?tgmCredit():''):'';
+    credit:'';
   // 重畫後游標留在原本的格子（行情回來時不會打斷輸入）
   if(fk){const n=$('stList').querySelector(fk);if(n){n.focus();try{n.setSelectionRange(fp,fp)}catch(_){}}}}
 let stQT=0,stQN=0;
@@ -2353,25 +2364,26 @@ function stMatchText(x,price,missing){
   return '<b>'+esc((usd?'US$':'NT$')+p)+'</b><br>'+esc(MKN[x.mk]+' · '+(price.stale?'沿用 ':'')+date+(price.s==='o'?' 開盤':' 收盤'))
 }
 function stSearch(recovered=false){
-  const panel=st,q=$('stQ').value.trim(),Q=q.toUpperCase(),day=$('stDate').value||stToday();
+  const panel=st,q=$('stQ').value.trim(),day=$('stDate').value||stToday();
   if(!panel||!q||panel.mode!=='hold')return;
   if(panel.searching)return panel.searching;
   const n=++stQN,origin={...cfg},at=stAt(),box=$('stRes');
   const current=()=>st===panel&&n===stQN&&st.mode==='hold'&&sameBook(origin)&&activeBook()&&
     $('stQ').value.trim()===q&&($('stDate').value||stToday())===day;
-  const meta=panel.meta||server?.quotes||{},us=/^[A-Z][A-Z0-9.-]{0,11}$/.test(Q);
+  const meta=panel.meta||server?.quotes||{},Q=stSymbol(q,meta);
+  const us=(meta.usSource==='DoltHub'?/^[A-Z][A-Z0-9.$-]{0,11}$/:/^[A-Z][A-Z0-9.-]{0,11}$/).test(Q);
   const usRow={id:'US:'+Q,mk:'US',code:Q,name:''};
   const button=(x,text)=>'<button type="button" data-add="'+esc(x.id)+'" role="option"><span><b>'+esc(x.code)+'</b> '+esc(x.name||'')+'</span><small>'+text+'</small></button>';
   function show(rows,extra='',source=meta){
     box.innerHTML=rows.map(x=>button(x,stMatchText(x,x.price,x.reason||'待補價格'))).join('')+extra+
-      (usesTgm(source)&&rows.some(x=>x.mk==='US'&&x.price)?tgmCredit():'')
+      (rows.some(x=>x.mk==='US'&&x.price)?usCredit(source):'')
   }
   panel.searching=(async()=>{
-    const direct=us&&meta.usOn&&usesTgm(meta);
+    const direct=us&&meta.usOn&&['TGMCharts','DoltHub'].includes(meta.usSource);
     let j;
     box.innerHTML='<p role="status">'+(direct?'查價中…':'搜尋中…')+'</p>';
     try{
-      // 私人美股可由代號直接讀取行情，無需先下載台股清單。
+      // 美股代號可直接查價，無需先下載台股清單。
       j=direct?{items:[usRow]}:await stRead({action:'stockSearch',q},current)
     }catch(e){
       if(!current())return;
@@ -2442,7 +2454,10 @@ function stSearch(recovered=false){
   })().finally(()=>{if(current())panel.searching=null});
   return panel.searching
 }
-function stAdd(id){const ex=(st.hold||[]).findIndex(x=>x.id===id);const preview=st.preview;
+function stAdd(id){
+  const meta=st.meta||server?.quotes,preview=st.preview;
+  const ex=(st.hold||[]).findIndex(x=>x.id===id||
+    meta?.usSource==='DoltHub'&&x.id.startsWith('US:')&&'US:'+stSymbol(x.id.slice(3),meta)===id);
   if(ex>=0){stClearSearch();toast('已在清單裡，直接改股數');drawStock();const i=document.querySelector(`[data-sh="${ex}"]`);i&&(i.focus(),i.select());return}
   const f=(st.found||[]).find(x=>x.id===id)||{};const[mk,code]=id.split(':');
   stClearSearch();st.touched=true;st.hold.push({id,code,name:f.name||'',mk,shares:'',mp:'',mpDate:''});stQuotes(preview,id);
@@ -2463,7 +2478,8 @@ $('stQ').addEventListener('input',stTyping);
 $('stQ').addEventListener('compositionend',stTyping);
 $('stRes').addEventListener('click',e=>{if(e.target.closest('[data-quote-retry]')){stClearSearch(false);stSearch()}});
 // Enter：只加入和輸入完全相同的代號（結果還沒回來就先等它）
-$('stQ').addEventListener('keydown',async e=>{if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;e.preventDefault();const q=$('stQ').value.trim(),Q=q.toUpperCase(),panel=st;if(!q||!panel)return;
+$('stQ').addEventListener('keydown',async e=>{if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;e.preventDefault();const q=$('stQ').value.trim(),panel=st;if(!q||!panel)return;
+  const Q=stSymbol(q,panel.meta||server?.quotes);
   if(st.foundQ!==q){clearTimeout(stQT);const ready=stSearch(),n=stQN;await ready;if(st!==panel||n!==stQN||st.foundQ!==q||$('stQ').value.trim()!==q)return}
   const hit=(st.found||[]).filter(x=>x.code===Q);if(hit.length===1){stAdd(hit[0].id);return}
   const b=$('stRes').querySelectorAll('[data-add]');if(b.length===1)stAdd(b[0].dataset.add)});
