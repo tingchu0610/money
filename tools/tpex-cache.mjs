@@ -3,6 +3,9 @@
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const feeds = [
@@ -57,12 +60,39 @@ export function verify(json,csv,now=Date.now()) {
     license:'https://data.gov.tw/license',credit:day.slice(0,4)+' 年證券櫃檯買賣中心上櫃股票收盤行情，依政府資料開放授權條款第 1 版利用。僅保留代號、名稱、開盤及收盤價，未成交以 0 表示。',
     count:json.length,digest,quotes};
 }
-async function get(url) {
-  const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(25_000)});
-  assert(r.ok,'TPEx HTTP '+r.status);
-  const text=await r.text();
-  assert(text.length<4_000_000,'Unexpected response size');
-  return text;
+const exec=promisify(execFile);
+async function get(url,index) {
+  const kind=index?'CSV':'OpenAPI',accept=index?'text/csv, */*':'application/json';
+  for (const [attempt,wait] of [0,2500,8000].entries()) {
+    if (wait) await delay(wait);
+    const via=attempt===1?'fetch':'curl';
+    let status=0;
+    try {
+      let text;
+      if (via==='curl') {
+        // Use the runner's HTTPS client without user config, redirects or credentials.
+        const {stdout}=await exec('curl',['--disable','--ipv4','--http1.1','--proto','=https',
+          '--silent','--show-error','--connect-timeout','8','--max-time','20',
+          '--header','Accept: '+accept,'--write-out','%{http_code}',url],
+          {encoding:'utf8',maxBuffer:4_000_000,timeout:22000});
+        status=Number(stdout.slice(-3));
+        text=stdout.slice(0,-3);
+      } else {
+        const r=await fetch(url,{headers:{Accept:accept},redirect:'error',signal:AbortSignal.timeout(20_000)});
+        status=r.status;
+        text=await r.text();
+      }
+      assert(status===200,'HTTP '+status);
+      assert(text.length>0 && text.length<4_000_000,'Unexpected response size');
+      console.log(kind,via,'HTTP 200',text.length,'characters');
+      return text;
+    } catch(e) {
+      const cause=status?'HTTP '+status:String(e.cause?.code||e.code||e.name);
+      console.warn(kind,via,'attempt',attempt+1,cause);
+      if (status && status<500 && status!==408)break;
+    }
+  }
+  throw Error(kind+' unavailable');
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
