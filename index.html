@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v80">
+<meta name="build" content="ledger-v81">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -2048,7 +2048,7 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
     const stale=group.some(x=>(known?.items?.[x.id]||st.q?.[x.id])?.stale);
     const close=group.every(x=>(known?.items?.[x.id]||st.q?.[x.id])?.s!=='o');
     const status=manual?'手動價':unavailable?'待填單價':date?(stale?'沿用 ':'')+date+(close?' 收盤':' 行情')+(group.some(x=>rowPrices.get(x)?.src==='手動價')?' 含手動價':''):dates.length?'依各檔日期':waiting?'查價中…':'待更新';
-    const market=MKN[mk]||'股票';
+    const market=(MKN[mk]||'股票')+(mk==='TWO' && m.twoProvisional && !manual?'（暫用備援）':'');
     prices.push(market+' '+status);
     const fetched=m[mk.toLowerCase()+'Got'];
     const when=fetched&&!manual&&!unavailable?new Date(fetched).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';

@@ -15,7 +15,7 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.8';
+const VERSION = '2026-12-17.10';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -949,7 +949,7 @@ async function getUsClose(ctx, id, now, cacheOnly = false) {
           series.push([day, 0, close]); series.sort((a, b) => a[0].localeCompare(b[0]));
           const val = { name: str(j.name).slice(0, 60), checked: now, series: series.slice(-PX_KEEP) };
           const expected = str(p.expectedCloseDate);
-          if (latest && day < latest[0]) return old;
+          if (latest && day < latest[0]) { ctx.usNotice='美股來源仍是舊行情，稍後自動重試。'; return old; }
           if (p.lastCloseStatus === 'pending' || (after && (day < d || expected && expected !== d))) {
             val.notice = '美股目前使用 ' + day + ' 的收盤價，休市或行情尚未公布時會沿用上次價格。';
           }
@@ -1019,7 +1019,9 @@ async function scheduledUs(env, now) {
   const ctx = pxCtx(e);
   await warmUs(ctx, sorted.slice(offset).concat(sorted.slice(0, offset)).slice(start, start + 12), now);
   const dates = (await Promise.all(ctx.us.values())).map(x => x.series.at(-1)?.[0] || '').sort();
-  return { mk: 'US', src: 'TGMCharts', d: dates[0] || '', ok: !ctx.usNotice, n: ctx.us.size, note: ctx.usNotice ? '部分收盤價待更新' : '' };
+  const expected = localDate('America/New_York', now);
+  const fresh = !ctx.usNotice && dates.length > 0 && dates.every(d => d === expected);
+  return { mk:'US', src:'TGMCharts', d:dates[0] || '', expected, fresh, ok:fresh, n:ctx.us.size, note:fresh ? '' : '部分收盤價待更新' };
 }
 /** 一次請求裡共用的行情讀取（同一份只讀一次） */
 function pxCtx(env) {
@@ -1040,10 +1042,10 @@ function pxCtx(env) {
     },
     days: async mk => mk === 'US' && env.TGM_KEY ? [...ctx.usDays].sort() : (await get('px:days:' + mk)) || [], day: (mk, d) => get('px:d:' + mk + ':' + d), fx: async () => (await get('fx:hist')) || [],
     revisions: async mk => (await get('px:rev:' + mk)) || [],
-    w: async () => (await get('px:w')) || { s: {}, t: {} } };
+    w: async mk => (mk==='TWO' && await get('px:w:TWO')) || (await get('px:w')) || { s: {}, t: {} } };
   return ctx;
 }
-/* 有人持有的代號：每檔一串最近的 [日期, 開盤, 收盤]（px:w，一個值），估值只讀這一份，不用每次讀整天的全市場清單 */
+/* 有人持有的代號：每檔一串最近的 [日期, 開盤, 收盤]（上櫃另存），估值只讀這一份，不用每次讀整天的全市場清單 */
 const PX_W = 260;
 /** 某一檔的價格事件（生效時間由小到大）。有追蹤序列就用序列；沒有（新加入、補登很久以前）才讀當天全市場清單 */
 async function eventsFor(ctx, id, tMin, tMax, needs) {
@@ -1053,7 +1055,7 @@ async function eventsFor(ctx, id, tMin, tMax, needs) {
     return out;
   }
   if (mk === 'US' && !ctx.env.MASSIVE_KEY) return [];
-  const series = (await ctx.w()).s?.[id] || [], byDay = new Map(series.map(x => [x[0], x]));
+  const series = (await ctx.w(mk)).s?.[id] || [], byDay = new Map(series.map(x => [x[0], x]));
   const days = await ctx.days(mk), want = new Set();
   function pick(t) {
     let lo = 0, hi = days.length;
@@ -1177,9 +1179,23 @@ async function stockBackfill(ctx, m, ledgerUsd) {
   return out;
 }
 /** 現在有人持有的代號加進追蹤清單（第一次加入時，用最近 10 個交易日的清單補上序列）；每天的排程只更新這些代號 */
-async function pxWatch(env, ctx, ids) {
+// 上市、上櫃在同一秒更新時，分開寫入。舊版共用的歷史序列在第一次更新時沿用。
+async function readWatch(env,key) {
+  const w=await getJ(env,key);
+  if (w || key==='px:w') return w;
+  const prev=await getJ(env,'px:w');
+  const keep=obj=>Object.fromEntries(Object.entries(obj||{}).filter(([id])=>id.startsWith('TWO:')));
+  return prev && {s:keep(prev.s),t:keep(prev.t)};
+}
+async function pxWatch(env,ctx,ids) {
+  for (const two of [false,true]) {
+    const group=ids.filter(id=>id.startsWith('TWO:')===two);
+    if (group.length) await updateWatch(env,ctx,group,two?'px:w:TWO':'px:w');
+  }
+}
+async function updateWatch(env,ctx,ids,key) {
   // 排程可能剛更新清單，不能用上一次讀取到的舊副本覆寫。
-  const w = (await getJ(env, 'px:w')) || {}; w.s = w.s || {}; w.t = w.t || {}; let dirty = false; const day = localDate('Asia/Taipei', Date.now());
+  const w = (await readWatch(env,key)) || {}; w.s = w.s || {}; w.t = w.t || {}; let dirty = false; const day = localDate('Asia/Taipei', Date.now());
   for (const id of new Set(ids)) {
     if (!SYM_RE.test(id) || (id.startsWith('US:') && !env.MASSIVE_KEY)) continue; const [mk, code] = id.split(':');
     if (w.t[id] !== day) { w.t[id] = day; dirty = true; }
@@ -1191,7 +1207,7 @@ async function pxWatch(env, ctx, ids) {
   // 120 天沒人用的代號拿掉
   const old = localDate('Asia/Taipei', Date.now() - 120 * 864e5);
   for (const id of Object.keys(w.t)) if (w.t[id] < old) { delete w.t[id]; delete w.s[id]; dirty = true; }
-  if (dirty) await env.LEDGER.put('px:w', JSON.stringify(w));
+  if (dirty) await env.LEDGER.put(key, JSON.stringify(w));
 }
 /** 搜尋代號或名稱：台股用最近一天的全部清單，免費美股僅比對代號，加入後才會取價 */
 async function stockSearch(env, raw) {
@@ -1244,14 +1260,14 @@ async function quoteMeta(env, ctx) {
   }
   const now = Date.now(), expected = Object.fromEntries(Object.keys(PX_PUBLISH).map(mk => [mk,expectedQuote(mk, now)]));
   return { expected, tw: await last('TW'), two: await last('TWO'), us: (env.TGM_KEY || env.MASSIVE_KEY) ? await last('US') : '', fx: fx.length ? fx[fx.length - 1][0] : '', fxRate: fx.length ? fx[fx.length - 1][1] : 0,
-    twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!(env.TGM_KEY || env.MASSIVE_KEY),
+    twoProvisional:!!g.TWO?.provisional, twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!(env.TGM_KEY || env.MASSIVE_KEY),
     usSource: env.TGM_KEY ? 'TGMCharts' : env.MASSIVE_KEY ? 'Massive' : '',
     usAuthExpired: !!ctx.usAuthExpired, usCanLink: !!env.usCanLink, usNotice: ctx.usNotice || '', after: '盤後更新' };
 }
 /** 記下每個來源最後一次「取得」的時間（和市場日期分開） */
-async function pxMeta(env, mk, d, done) {
+async function pxMeta(env, mk, d, done, provisional=false) {
   // 不同市場在同一輪更新也不會爭寫同一個 KV key。
-  await putJ(env, 'px:meta:' + mk + ':' + d, { d, got:new Date().toISOString(), ...(done ? {done:d} : {}) }, 800 * 86400);
+  await putJ(env, 'px:meta:' + mk + ':' + d, { d, got:new Date().toISOString(), ...(provisional ? {provisional:true} : done ? {done:d} : {}) }, 800 * 86400);
 }
 /* ---- 排程抓行情（每 15 分鐘檢查一次，到了該抓的時間、還沒有那天的資料才抓） ---- */
 function rocDate(v) {
@@ -1262,27 +1278,28 @@ function rocDate(v) {
 async function pxStore(env, mk, d, q, src) {
   const fileKey = 'px:d:' + mk + ':' + d;
   const before = await getJ(env, fileKey);
-  if (!before || JSON.stringify(before.q) !== JSON.stringify(q)) {
+  if (!before || (before.src==='TPEx-mirror' && src!==before.src) || JSON.stringify(before.q) !== JSON.stringify(q)) {
     if (before) await markRevision(env, mk, d);
     await putJ(env, fileKey, { d, src, got: new Date().toISOString(), q });
   }
   // 追蹤中的代號：把這一天的開盤、收盤加進（或更正）它們的序列
-  const w = await getJ(env, 'px:w');   // 讀不到會丟出錯誤，不會寫回空的
+  const key=mk==='TWO'?'px:w:TWO':'px:w';
+  const w = await readWatch(env,key);   // 讀不到會丟出錯誤，不會寫回空的
   if (w && w.s) { let dirty = false;
     for (const [id, ser] of Object.entries(w.s)) { const [m2, code] = id.split(':'); if (m2 !== mk || !q[code]) continue;
       const row = [d, q[code][0], q[code][1]], i = ser.findIndex(x => x[0] === d);
       if (i >= 0) { if (ser[i][1] !== row[1] || ser[i][2] !== row[2]) { ser[i] = row; dirty = true; } } else { ser.push(row); ser.sort((a, b) => a[0] < b[0] ? -1 : 1); if (ser.length > PX_W) ser.splice(0, ser.length - PX_W); dirty = true; } }
-    if (dirty) await env.LEDGER.put('px:w', JSON.stringify(w)); }
+    if (dirty) await env.LEDGER.put(key, JSON.stringify(w)); }
   const days = (await getJ(env, 'px:days:' + mk)) || [];
   if (!days.includes(d)) { days.push(d); days.sort(); const drop = days.splice(0, Math.max(0, days.length - PX_KEEP));
     await env.LEDGER.put('px:days:' + mk, JSON.stringify(days)); for (const x of drop) await env.LEDGER.delete('px:d:' + mk + ':' + x); }
-  await pxMeta(env, mk, d, true);   // 每一步都成功才標「這一天完成」
+  await pxMeta(env, mk, d, true, src==='TPEx-mirror');   // 每一步都成功才標「這一天完成」
 }
 async function markRevision(env, mk, day) {
   const key = 'px:rev:' + mk, days = (await getJ(env, key)) || [];
   await putJ(env, key, [...new Set([...days, day])].slice(-24), 60 * 86400);
 }
-async function seedOfficial(env, body) {
+async function seedOfficial(env, body, ctx = null) {
   const ids = Array.isArray(body.ids) ? body.ids.slice(0,300).map(String) : [];
   const tw = body.action === 'stockSearch' ? !/^[A-Za-z][A-Za-z.-]*$/.test(str(body.q).trim()) : false;
   const sources = ['TW','TWO'].filter(m => tw || ids.some(x => x.startsWith(m + ':')));
@@ -1295,47 +1312,169 @@ async function seedOfficial(env, body) {
       // 不只空庫。排程中斷、休假後尚未補到最近交易日時，使用者查詢也可補抓。
       if ((mk === 'FX' ? latest?.[0] : latest) >= expected || await env.LEDGER.get(key)) continue;
       await putJ(env, key, true, 300);
-      if (mk === 'FX') await fetchFx(env); else await fetchTw(env,mk);
+      const job = mk === 'FX' ? fetchFx(env) : fetchTw(env,mk);
+      if (latest && ctx?.waitUntil) ctx.waitUntil(job.catch(()=>{}));
+      else await job;
     } catch (_) { /* 查詢可用手動價或已存行情，排程會再試 */ }
   }
 }
 // 只重試公開的 GET。憑證交換和計費 API 不重送，逾時也不會清空先前的行情。
-async function officialData(url) {
-  for (const timeout of [5000,4000]) {
+async function officialData(url, limits=[5000,4000]) {
+  for (const timeout of limits) {
     try {
       const r = await marketFetch(url, { headers:{Accept:'application/json'} }, timeout);
       if (!r.ok) return {err:'HTTP '+r.status};
       return {data:await r.json()};
     } catch (e) {
-      if (timeout === 4000 || !['TimeoutError','AbortError','TypeError'].includes(e.name)) throw e;
+      if (timeout === limits.at(-1) || !['TimeoutError','AbortError','TypeError'].includes(e.name)) throw e;
     }
   }
 }
-async function fetchTw(env, mk) {
-  const url = mk === 'TW' ? (env.TWSE_URL || 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL') : (env.TPEX_URL || 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes');
-  const { data:arr, err } = await officialData(url);
-  if (err) return { mk, ok:false, err };
-  if (!Array.isArray(arr) || !arr.length) return { mk, ok:false, err:'沒有資料' };
+// 政府資料開放平台 11549、11371。備援是另一條每日整批發佈管道，請求不含持股或帳本資訊。
+const TW_FEEDS = {
+  TW: ['TWSE', 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL',
+    'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data',
+    '日期,證券代號,證券名稱,成交股數,成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數'],
+  TWO: ['TPEx', 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes',
+    'https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php?l=zh-tw&se=EW&o=data',
+    '資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,成交股數,成交金額,成交筆數,最後買價,最後賣價,發行股數,次日漲停價,次日跌停價']
+};
+function twCSVLine(line) {
+  const row = [], re = /(?:^|,)("(?:""|[^"])*"|[^",]*)/gy;
+  let i=0;
+  while (i < line.length) {
+    const m=re.exec(line);
+    if (!m || re.lastIndex<=i) throw Error('format');
+    const x=m[1]; row.push(x.startsWith('"') ? x.slice(1,-1).replace(/""/g,'"') : x);
+    i=re.lastIndex;
+  }
+  return row;
+}
+function twCSV(mk, text) {
+  const [head,...lines] = text.trim().split(/\r?\n/), header=TW_FEEDS[mk][3];
+  if (twCSVLine(head).join(',')!==header) throw Error('format');
+  const size=header.split(',').length;
+  return lines.map(line=>{
+    const r=twCSVLine(line);
+    if (r.length!==size) throw Error('format');
+    return {Date:r[0],Code:r[1],Name:r[2],Open:r[5],Close:r[mk==='TW'?8:3]};
+  });
+}
+function twSnapshot(mk, arr, now) {
+  if (!Array.isArray(arr) || arr.length<500) throw Error('partial');
   const ks = Object.keys(arr[0]), pick = (...res) => { for (const re of res) { const k = ks.find(k => re.test(k)); if (k) return k; } return ''; };
   const kD = pick(/^date$/i, /日期/), kC = pick(/^code$/i, /SecuritiesCompanyCode/i, /代號/), kN = pick(/^name$/i, /CompanyName/i, /名稱/),
     kO = pick(/^OpeningPrice$/i, /^open/i, /開盤/), kCl = pick(/^ClosingPrice$/i, /^close$/i, /^clos/i, /收盤/);
-  if (!kC || !kCl) return { mk, ok: false, err: '欄位不認得：' + ks.slice(0, 8).join(',') };
-  const cnt = {}; for (const x of arr) { const d = rocDate(x[kD]); if (d) cnt[d] = (cnt[d] || 0) + 1; }
-  const d = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; if (!d) return { mk, ok: false, err: '沒有日期' };
-  const ms = Date.parse(d+'T00:00:00Z');
-  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0,10)!==d || d > localDate(PX_TZ[mk],Date.now()))
-    return { mk, ok:false, err:'行情日期不正確' };
-  const q = {}; for (const x of arr) { const c = str(x[kC]).trim().toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(c) || rocDate(x[kD]) !== d) continue; q[c] = [pnum(x[kO]), pnum(x[kCl]), str(x[kN]).trim().slice(0, 30)]; }
-  if (!Object.values(q).some(x=>x[1]>0)) return { mk, ok:false, err:'尚無有效收盤價' };
-  // 同一天已經有了：內容一樣就不寫；來源更正了才更新
-  const old = await getJ(env, 'px:d:' + mk + ':' + d);
-  if (old && JSON.stringify(old.q) === JSON.stringify(q)) {
-    const meta = await getJ(env, 'px:meta:' + mk + ':' + d), days = await getJ(env, 'px:days:' + mk);
-    if (meta?.done === d && days?.includes(d)) return { mk, ok:true, d, n:0, same:true };
-    await pxStore(env,mk,d,q,old.src || mk);
-    return { mk, ok:true, d, n:0, repaired:true };
+  if (!kD || !kC || !kO || !kCl) throw Error('format');
+  const date=arr[0][kD], d=rocDate(date), ms=Date.parse(d+'T00:00:00Z');
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0,10)!==d ||
+      d>localDate(PX_TZ[mk],now) || [0,6].includes(new Date(ms).getUTCDay())) throw Error('date');
+  const q={}; let traded=0, count=0;
+  for (const x of arr) {
+    if (x[kD]!==date) throw Error('date');
+    const code=str(x[kC]).trim().toUpperCase();
+    if (!/^[0-9A-Z]{4,6}$/.test(code)) continue;
+    if (q[code]) throw Error('duplicate');
+    const o=pnum(x[kO]), c=pnum(x[kCl]);
+    if (o && c) traded++;
+    q[code]=[o,c,str(x[kN]).trim().slice(0,30)]; count++;
   }
-  await pxStore(env, mk, d, q, mk === 'TW' ? 'TWSE' : 'TPEx'); return { mk, ok: true, d, n: Object.keys(q).length, fixed: !!old };
+  // 全市場正常都有數百檔以上成交。無成交的代號保留給搜尋，估值不採用零價。
+  if (traded<500 || traded<count*.7) throw Error('partial');
+  return {d,q,count,traded};
+}
+/** @returns {Promise<{src:string,err?:string,d?:string,q?:Object,count?:number,traded?:number}>} */
+async function readTW(env, mk, csv, now=Date.now()) {
+  const [name,api,url]=TW_FEEDS[mk], src=name+(csv?'-CSV':'');
+  try {
+    let arr;
+    if (csv) {
+      const res=await marketFetch(url,{headers:{Accept:'text/csv, application/csv, */*'}},4500);
+      if (!res.ok) return {src,err:'HTTP '+res.status};
+      arr=twCSV(mk,await res.text());
+    } else {
+      const custom=mk==='TW'?env.TWSE_URL:env.TPEX_URL;
+      const result=await officialData(custom||api,[1800,1300]);
+      if (result.err) return {src,err:result.err};
+      arr=result.data;
+    }
+    return {src,...twSnapshot(mk,arr,now)};
+  } catch(e) {
+    const err=['TimeoutError','AbortError'].includes(e.name)?'timeout':
+      ['format','partial','date','duplicate'].includes(e.message)?e.message:'unavailable';
+    return {src,err};
+  }
+}
+// 只供私人測試。兩個官方管道都沒更新時才讀取按日整理的櫃買公開資料。
+// 不傳送持股、不採用鏡像的名稱或新增代號，也不以鏡像覆蓋已取得的當日官方行情。
+async function mirrorTWO(day, prior, now) {
+  const url='https://raw.githubusercontent.com/maxhse/tw-stock-data/main/data/ohlcv/'+day.slice(0,4)+'/'+day+'.json.gz';
+  const res=await marketFetch(url,{},4000);
+  if (!res.ok || !res.body || Number(res.headers.get('content-length'))>256000) throw Error('mirror');
+  // 限制解壓後大小，避免異常檔案佔用整個 Worker 的記憶體。
+  const reader=res.body.pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks=[]; let size=0;
+  for (;;) {
+    const chunk=await reader.read(); if (chunk.done) break;
+    size+=chunk.value.byteLength;
+    if (size>1000000) { await reader.cancel(); throw Error('size'); }
+    chunks.push(chunk.value);
+  }
+  const data=await new Response(new Blob(chunks)).json();
+  if (data?.date!==day || !data.tpex || Array.isArray(data.tpex)) throw Error('date');
+  const rows=[], codes=Object.keys(prior.q);
+  let matched=0;
+  for (const code of codes) {
+    const bar=data.tpex[code];
+    let o=0,c=0;
+    if (bar!==undefined) {
+      if (!Array.isArray(bar) || bar.length!==7) throw Error('format');
+      const prices=bar.slice(0,4);
+      if (!prices.every(v=>v===null)) {
+        if (!prices.every(v=>Number.isFinite(v)&&v>0&&v<1000000) ||
+            bar[1]<Math.max(bar[0],bar[3]) || bar[2]>Math.min(bar[0],bar[3])) throw Error('price');
+        o=bar[0]; c=bar[3]; matched++;
+      }
+    }
+    rows.push({Date:day,Code:code,Open:o,Close:c,Name:prior.q[code][2]});
+  }
+  if (matched<codes.length*.9) throw Error('partial');
+  return {src:'TPEx-mirror',...twSnapshot('TWO',rows,now)};
+}
+async function fetchTw(env, mk, now=Date.now()) {
+  const expected=expectedQuote(mk,now), days=(await getJ(env,'px:days:'+mk))||[], latest=days.at(-1);
+  const prior=latest && await getJ(env,'px:d:'+mk+':'+latest);
+  const minimum=prior?.q ? Object.keys(prior.q).length*.9 : 0;
+  let best, primaryIssue='', issue='';
+  for (const csv of [false,true]) {
+    const r=await readTW(env,mk,csv,now);
+    issue=r.err || (r.count<minimum?'partial':latest && r.d<latest?'older':r.d<expected?'stale':'');
+    if (!csv) primaryIssue=issue;
+    if (issue && issue!=='stale') continue;
+    if (!best || r.d>best.d) best=r;
+    if (!issue) break;
+  }
+  const info={mk,expected,primaryIssue,fallback:!!primaryIssue};
+  if (mk==='TWO' && env.TWO_TEST_MIRROR==='1' && latest<expected && prior?.q && (!best || best.d<expected)) {
+    try { best=await mirrorTWO(expected,prior,now); }
+    catch (_) { /* 無同日有效備援時保留上次有效價，交給後續排程 */ }
+  }
+  if (!best) return {...info,ok:false,err:issue,fresh:false};
+  const {d,q,src,count,traded}=best, fresh=d>=expected;
+  const status={...info,src,d,count,traded,ok:fresh,fresh,provisional:src==='TPEx-mirror'};
+  // 尚未發布今日收盤時可初始化空庫，但不得把前一日誤報為今天或覆寫較新的資料。
+  if (!fresh && latest===d) return {...status,n:0,same:true};
+  const old=latest===d?prior:await getJ(env,'px:d:'+mk+':'+d);
+  if (old?.q && old.src!=='TPEx-mirror' && Object.keys(old.q).length===count && Object.keys(q).every(k=>{
+    const a=old.q[k],b=q[k]; return a && a[0]===b[0] && a[1]===b[1] && a[2]===b[2];
+  })) {
+    const meta=await getJ(env,'px:meta:'+mk+':'+d);
+    if (meta?.done===d && days.includes(d)) return {...status,n:0,same:true};
+    await pxStore(env,mk,d,old.q,old.src||src);
+    return {...status,n:0,repaired:true};
+  }
+  await pxStore(env,mk,d,q,src);
+  return {...status,n:count,fixed:!!old};
 }
 async function fetchFx(env) {
   const { data, err } = await officialData(env.CBC_FX_URL || 'https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day');
@@ -1352,7 +1491,8 @@ async function fetchFx(env) {
   const d = all.at(-1)[0], added = all.filter(([day,v]) => prev.get(day)!==v).length;
   if (added) await env.LEDGER.put('fx:hist', JSON.stringify(all));
   if (added || !await getJ(env,'px:meta:FX:'+d)) await pxMeta(env,'FX',d);
-  return { mk:'FX', ok:true, d, n:added, same:!added };
+  const expected=expectedQuote('FX', Date.now());
+  return { mk:'FX', ok:true, d, expected, fresh:d>=expected, n:added, same:!added };
 }
 async function fetchUs(env, d) {
   const r = await marketFetch((env.MASSIVE_BASE || 'https://api.massive.com') + '/v2/aggs/grouped/locale/us/market/stocks/' + d + '?adjusted=false&apiKey=' + env.MASSIVE_KEY);
@@ -1371,11 +1511,11 @@ async function runQuotes(env, nowMs) {
     for (const mk of ['TW', 'TWO']) {
       const r = await safe(async () => {
         if ((await getJ(env,'px:meta:' + mk + ':' + d))?.done === d) {
-          if (hm < '18:00' && hm.endsWith(':00')) return fetchTw(env,mk);
+          if (hm < '18:00' && hm.endsWith(':00')) return fetchTw(env,mk,nowMs);
           return;
         }
         const have = await getJ(env,'px:d:' + mk + ':' + d);
-        if (!have?.q) return fetchTw(env,mk);
+        if (!have?.q || have.src==='TPEx-mirror') return fetchTw(env,mk,nowMs);
         await pxStore(env, mk, d, have.q, have.src || mk);
         return { ok:true, d, repaired:true };
       });
@@ -2077,7 +2217,7 @@ async function api(env, body, origin, ctx) {
     catch (_) { env = { ...env, LEDGER: env.LEDGER, TGM_KEY:'', usCanLink: tgmAllowed(env,u) }; }
   }
   // 新的測試環境尚未跑過排程，也能在第一次查詢時取得最近交易日的官方行情。
-  if (a === 'stockSearch' || a === 'stockQuotes') await seedOfficial(env, body);
+  if (a === 'stockSearch' || a === 'stockQuotes') await seedOfficial(env, body, ctx);
   if (a === 'stockSearch') return await stockSearch(env, body.q);
   if (a === 'stockQuotes') return await stockQuotes(env, body.ids, body.at);
   const token = await accessToken(env, u);

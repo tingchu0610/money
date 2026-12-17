@@ -23,7 +23,12 @@ class Clock extends Date {
 const mockFetch=async url=>{
   calls.push(url);
   assert(net,'Unexpected fetch blocked: '+url);
-  const data=net(url);
+  let data=net(url);
+  // 安全檢查會拒收過小的全市場資料，補入不影響測試標的的模擬代號。
+  if (Array.isArray(data) && /twse|tpex/.test(url) && data[0]) {
+    const key=data[0].Code?'Code':'SecuritiesCompanyCode';
+    data=data.concat(Array.from({length:550},(_,i)=>({...data[0],[key]:String(8000+i)})));
+  }
   return {ok:true,json:async()=>data};
 };
 const w=vm.runInNewContext(js+'\n({runQuotes,pxCtx,pxStore,pxWatch,valueHold,stockBackfill,stockSave,doOp,listStock,stockQuotes,stockSearch,evAt,HEAD,VAL,STK,HOLD,ACC,VERSION,fetchFx,fetchTw,seedOfficial,expectedQuote,marketFetch})',{Date:Clock,fetch:mockFetch,URL,AbortSignal});
