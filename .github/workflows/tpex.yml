@@ -1,0 +1,60 @@
+name: Verified TPEx daily close
+on:
+  schedule:
+    # Taipei weekday 14:07, 14:37, 15:37, 16:37 and 20:37.
+    - cron: '7 6 * * 1-5'
+    - cron: '37 6,7,8,12 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tpex.yml'
+      - 'tools/tpex-cache.mjs'
+
+permissions:
+  contents: write
+concurrency:
+  group: tpex-daily
+  cancel-in-progress: false
+
+jobs:
+  cache:
+    if: github.repository == 'tingchu0610/money' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Validate both public feeds on the trusted main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source fetch --quiet --no-tags --depth=1 https://github.com/tingchu0610/money.git "$GITHUB_SHA"
+          git -C source show "$GITHUB_SHA:tools/tpex-cache.mjs" > verify.mjs
+          node verify.mjs
+      - name: Publish only the verified snapshot to a separate data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f tpex.json || exit 0
+          git init -q -b market-tpex publish
+          cd publish
+          git remote add origin https://github.com/tingchu0610/money.git
+          head=$(git ls-remote --heads origin refs/heads/market-tpex)
+          if [[ -n "$head" ]]; then
+            git fetch --quiet --no-tags --depth=1 origin refs/heads/market-tpex
+            test "$(git ls-tree -r --name-only FETCH_HEAD)" = tpex.json
+            git update-ref refs/heads/market-tpex FETCH_HEAD
+            git read-tree HEAD
+          fi
+          cp ../tpex.json .
+          git add -- tpex.json
+          if git diff --cached --quiet; then
+            echo "Snapshot unchanged"
+            exit 0
+          fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "Verified TPEx close $(date -u +%F)"
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$GH_TOKEN"' > "$RUNNER_TEMP/push-credential"
+          chmod 700 "$RUNNER_TEMP/push-credential"
+          GIT_ASKPASS="$RUNNER_TEMP/push-credential" git -c credential.username=x-access-token -c http.followRedirects=false push origin HEAD:refs/heads/market-tpex
