@@ -418,6 +418,82 @@ test('v80 only extends a recognized old header prefix, never overwrites an inter
  assert.deepEqual(g.b,old);assert(!g.requests.some(e=>e.suffix.includes('Update')));
 });
 
+async function fiveTabBook() {
+ const f=await fixture();
+ for(const tab of ['分帳','旅伴',...f.w.STOCK_TABS])delete f.b[tab];
+ f.b[T][0].length=14;
+ f.b[T].push(['old','支出','2026-12-15',80,'餐飲','銀行','','','原始備註']);
+ f.set('u:owner',{...f.user,tabs:0});
+ return f;
+}
+
+test('a pre-split five-tab book gains the six missing tabs without changing saved rows',async()=>{
+ const f=await fiveTabBook(),before=structuredClone(f.b);
+ const migrated=await f.list();
+ assert.equal(migrated.tx.length,1);assert.equal(migrated.tx[0].amt,80);
+ for(const tab of Object.keys(before))assert.deepEqual(f.b[tab].slice(1),before[tab].slice(1));
+ for(const [tab,head] of Object.entries(f.w.HEAD))assert.deepEqual(f.b[tab][0],head);
+ for(const tab of ['分帳','旅伴',...f.w.STOCK_TABS])assert.equal(f.b[tab].length,1);
+ const adds=f.requests.filter(x=>x.body.requests?.some(r=>r.addSheet));
+ assert.equal(adds.length,1);
+ assert.equal(adds[0].body.requests.filter(r=>r.addSheet).length,6);
+ assert(adds[0].body.requests.some(r=>r.updateCells?.start.columnIndex===14));
+ assert.equal(f.protections[BOOK].length,11);
+ const prev=structuredClone(f.b);
+ await f.list();assert.deepEqual(f.b,prev);
+});
+
+test('pre-split migration retries before and after the one atomic header and sheet update',async()=>{
+ for(const stage of ['before','after']){
+   const f=await fiveTabBook(),before=structuredClone(f.b);
+   f.hook[stage]=({body})=>{
+     if(body.requests?.some(r=>r.addSheet)){delete f.hook[stage];return json({},503)}
+   };
+   await assert.rejects(f.list(),{code:'google_503'});
+   if(stage==='before')assert.deepEqual(f.b,before);
+   else assert.equal(Object.keys(f.b).length,11);
+   await f.list();
+   for(const [tab,head] of Object.entries(f.w.HEAD))assert.deepEqual(f.b[tab][0],head);
+   assert.deepEqual(f.b[T].slice(1),before[T].slice(1));
+ }
+});
+
+test('absent split pages require unambiguous legacy evidence even when reselecting the same book',async()=>{
+ for(const mutate of [
+   f=>{f.b[T][0]=f.w.HEAD[T].slice()},
+   f=>{f.b[T][1][14]=50},
+   f=>{f.b[T][1][14]='=IF(TRUE,"",1)'},
+   f=>{f.b['旅伴']=[f.w.HEAD['旅伴'].slice()]},
+   f=>{f.b['分帳']=[f.w.HEAD['分帳'].slice()]},
+   f=>{f.b['舊旅伴']=[f.w.HEAD['旅伴'].slice()]},
+   f=>{delete f.b[A]},
+   f=>{f.set('u:owner',{...f.user,tabs:6})},
+   f=>{f.set('u:owner',{...f.user,tabs:0,sheetIdsBy:{[BOOK]:{[T]:0}}})},
+   f=>{f.metadata[BOOK]=[{metadataKey:'maneki.ledger.revision',metadataId:1784625093}]},
+ ]){
+  const f=await fiveTabBook();mutate(f);const prev=structuredClone(f.b);
+  await assert.rejects(f.list(),{code:'ledger_guard'});
+  await assert.rejects(f.api('use',{id:BOOK}),{code:'ledger_guard'});
+  assert.deepEqual(f.b,prev);assert(!f.requests.some(r=>r.suffix.includes('Update')));
+ }
+});
+
+test('an existing stock book never silently recreates all four removed stock pages',async()=>{
+ for(const source of ['legacy version','revision','binding']){
+  const f=await fixture();
+  if(source!=='legacy version'){
+    await f.batch(buy());
+    if(source==='revision')f.set('u:owner',{...f.user,tabs:0});
+    else f.metadata[BOOK]=[];
+  }
+  for(const t of f.w.STOCK_TABS)delete f.b[t];
+  const start=f.requests.length,prev=structuredClone(f.b);
+  await assert.rejects(f.list(),{code:'bad_format'});
+  await assert.rejects(f.api('use',{id:BOOK}),{code:'bad_format'});
+  assert.deepEqual(f.b,prev);assert(!f.requests.slice(start).some(r=>r.suffix.includes('Update')));
+ }
+});
+
 test('v80 concurrent protection repair resolves an already-installed range without duplication',async()=>{
  const f=await fixture();await f.list();
  f.protections[BOOK].pop();

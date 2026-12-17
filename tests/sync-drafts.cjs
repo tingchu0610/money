@@ -122,10 +122,10 @@ async function test() {
     assert.equal(await second.evaluate(()=>txConflicts().length),0);
     const fx=await second.evaluate(()=>simulateFX());
     assert.match(fx.stale[0],/^約 /);assert.match(fx.stale[1],/美元沿用/);assert.match(fx.stale[2],/美元沿用/);assert.equal(fx.stale[3],135000);
-    assert.equal(fx.missing[0],'待補匯率');assert.match(fx.missing[1],/待補美元匯率/);assert.equal(fx.missing[2],'');assert.match(fx.missing[3],/待補匯率/);assert.equal(fx.liability,true);
+    assert.equal(fx.missing[0],'約 $120,000');assert.match(fx.missing[1],/待補美元匯率.*未計入/);assert.equal(fx.missing[2],'');assert.match(fx.missing[3],/待補匯率/);assert.equal(fx.liability,true);
     const hints=await second.evaluate(()=>simulateHints());
     assert.match(hints[0],/設定繳款日才會提醒/);assert.match(hints[1],/下次自動記帳日.*本月不會自動補記/);
-    assert.match(hints[2],/欠款填負數，溢繳填正數/);assert.equal(hints[3],'-1200');
+    assert.match(hints[2],/目前未繳金額.*改填溢繳/s);assert.equal(hints[3],'1200');
     assert.deepEqual(errors,[]);
     console.log('OK FX missing, dated FX fallback, chart, loans, credit sign, transaction retry, balances, split, two-tab routing, three conflict drafts, rename hold');
   } finally {await browser.close()}

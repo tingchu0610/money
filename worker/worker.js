@@ -12,10 +12,10 @@
  *   REDIRECT_URI          登入回來的頁面，例如 https://money.example.com/auth.html
  *   TGM_OWNER_EMAIL       選用。私人美股行情只開放給這一個 Google 帳號，App 授權或設 TGM_KEY Secret
  * KV 命名空間綁定：LEDGER
- * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
+ * 股價每 15 分鐘檢查一次。備份排程為 0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.10';
+const VERSION = '2026-12-17.11';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -145,6 +145,7 @@ async function exchange(env, body) {
   if (!str(j.scope).includes('drive.file')) throw new AppError('need_drive', 400, '需要允許「存取這個 App 建立的檔案」才能存放記帳表');
   const u = (await getJ(env, 'u:' + claims.sub)) || { sub: claims.sub, created: Date.now(), backup: { on: false, last: '' } };
   u.email = claims.email || u.email || '';
+  if (claims.email) u.googleEmailVerified = claims.email_verified === true;
   if (j.refresh_token) u.rt = await seal(env, j.refresh_token);
   if (!u.rt) throw new AppError('reauth', 401);
   await putJ(env, 'u:' + u.sub, u);
@@ -216,16 +217,24 @@ async function checkBoundTabs(token, id, pages, retry = true) {
   }
 }
 
-async function ensureTabs(token, id, u, env) {
+async function ensureTabs(token, id, u, env, force = false) {
   const bound = u.sheetIdsBy?.[id] || {};
-  if (u.tabs === TABS_V && u.tabsFor === id && Object.keys(HEAD).every(t => bound[t] !== undefined)) return;
-  const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId,gridProperties(columnCount)))');
+  if (!force && u.tabs === TABS_V && u.tabsFor === id && Object.keys(HEAD).every(t => bound[t] !== undefined)) return;
+  const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId,gridProperties(columnCount))),developerMetadata(metadataId,metadataKey)');
   const have = new Map((meta.sheets || []).map(s => [s.properties.title, s.properties.sheetId]));
   const widths = new Map((meta.sheets || []).map(s => [s.properties.title, s.properties.gridProperties?.columnCount]));
   // 只認完整表頭。若這本帳已經綁定過分頁，名稱、實體 ID 和表頭必須同時符合。
   const previous = aliasOf(u, id), al = {};
   const core = Object.keys(HEAD).filter(t => !STOCK_TABS.includes(t));
-  for (const t of core) if (!have.has(t) || (bound[t] !== undefined && have.get(t) !== bound[t])) throw tabError(t);
+  const marked = meta.developerMetadata?.some(x => x.metadataId === REV_ID || x.metadataKey === REV_KEY);
+  const lastVersion = u.tabsFor === id ? u.tabs || 0 : 0;
+  const missingCore = core.filter(t => !have.has(t));
+  for (const t of core) if (bound[t] !== undefined && have.get(t) !== bound[t]) throw tabError(t);
+  // 只有分帳功能推出前的五頁舊表才可補齊這一對。單頁遺失、可能改名、
+  // 已有綁定或版本記號的表，都不能以空白頁取代原本資料。
+  if (missingCore.length && (missingCore.length !== 2 || !missingCore.includes(SPLIT) || !missingCore.includes(MEM) ||
+      have.size !== 5 || marked || lastVersion >= 4 || Object.keys(bound).length || Object.keys(previous).length))
+    throw tabError(missingCore[0]);
   const candidate = (name, t) => name === t || name === t + '（Maneki Neko）' ||
     (name.startsWith(t + '（Maneki Neko ') && /^\d+）$/.test(name.slice((t + '（Maneki Neko ').length)));
   const look = [...have.keys()].filter(n => core.includes(n) || STOCK_TABS.some(t => candidate(n, t)));
@@ -259,28 +268,39 @@ async function ensureTabs(token, id, u, env) {
   // 已有部分股票分頁時，缺頁可能是誤刪。只有未綁定的同名自訂分頁才能改用別名新建。
   const missing = STOCK_TABS.filter(t => !have.has(al[t] || t));
   const lost = missing.find(t => !al[t]);
-  if (lost && missing.length !== STOCK_TABS.length) throw stockTabError(lost);
+  if (marked && missing.length) throw stockTabError(missing[0]);
+  if (lost && (missing.length !== STOCK_TABS.length || lastVersion >= 7)) throw stockTabError(lost);
   // 只接受舊版已知的欄位順序與末尾尚未加入的欄位。已綁定的表頭不能自動修補。
   const legacyMin = { [TX]: 9, [ACC]: 3, [CAT]: 3, [RULE]: 10, [RATE]: 2 };
+  /** @type {Array<{appendDimension?:object,updateCells?:object,addSheet?:object}>} */
   const extend = [];
   for (const t of core) {
+    if (missingCore.includes(t)) continue;
     const row = headers.get(t) || [], need = HEAD[t];
     if (matchesHeader(t, row)) continue;
     const c = need.findIndex((h, j) => str(row[j]).trim() !== h);
-    if (bound[t] !== undefined || c < (legacyMin[t] || need.length) || row.slice(c).some(x => str(x).trim())) throw tabError(t);
+    if (marked || bound[t] !== undefined || c < (legacyMin[t] || need.length) || row.slice(c).some(x => str(x).trim())) throw tabError(t);
     const sid = have.get(t), width = widths.get(t);
     if (width < need.length) extend.push({ appendDimension: { sheetId: sid, dimension: 'COLUMNS', length: need.length - width } });
     extend.push({ updateCells: { start: { sheetId: sid, rowIndex: 0, columnIndex: c },
       rows: sheetRows([need.slice(c)]), fields: 'userEnteredValue' } });
   }
-  if (extend.length) await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: extend }) });
+  if (missingCore.length) {
+    const tx = headers.get(TX), start = tx.length + 1, end = Math.min(widths.get(TX) || HEAD[TX].length, HEAD[TX].length);
+    if (tx.length > HEAD[TX].indexOf('對方分攤%')) throw tabError(missingCore[0]);
+    // 即使分攤欄標題被清空，仍不可忽略其下已有的值或公式。
+    if (start <= end) {
+      const tail = await g(token, SHEETS + id + '/values/' +
+        encodeURIComponent(rng(TX, COL(start) + '2', COL(end))) + '?valueRenderOption=FORMULA');
+      if (tail.values?.some(rowPresent)) throw tabError(TX);
+    }
+  }
   u.tabAliasBy = { ...(u.tabAliasBy || {}), [id]: al }; u.tabAlias = al; u.tabAliasFor = id; ALIAS.set(id, al);
   const keys = Object.keys(u.tabAliasBy); for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete u.tabAliasBy[k];
-  if (missing.length) {
-    // 四個股票分頁與完整標頭同一批建立。即使下一步的通用 seed 失敗，
-    // 或建立成功但回覆遺失，下一次核對表頭就能找回原分頁，不接管使用者自己的空白頁。
-    const taken = new Set(have.values()), requests = [];
-    for (const t of missing) {
+  if (extend.length || missingCore.length || missing.length) {
+    // 舊欄位擴充和新增分頁及標題一起提交，中斷也不會留下只有一半的升級。
+    const taken = new Set(have.values()), requests = extend;
+    for (const t of [...missingCore, ...missing]) {
       const properties = { title: nm(id, t), gridProperties: { frozenRowCount: 1 } };
       requests.push({ addSheet: { properties } });
       let sid;
@@ -292,7 +312,7 @@ async function ensureTabs(token, id, u, env) {
         rows: sheetRows([HEAD[t]]), fields: 'userEnteredValue' } });
     }
     await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
-    await seed(token, id, missing);
+    if (missing.length) await seed(token, id, missing);
   }
   // 下一步 ledgerRevision 會再次比對實體分頁，並一併檢查編輯提醒。
   const sids = Object.fromEntries(Object.keys(HEAD).map(t => [t, have.get(nm(id,t))]));
@@ -847,7 +867,7 @@ async function marketFetch(url, init = {}, timeout = 9000) {
 }
 const TGM_API = 'https://tgmcharts.com/api/v1';
 const tgmOwner = env => str(env.TGM_OWNER_EMAIL).trim().toLowerCase();
-const tgmAllowed = (env, u) => !!tgmOwner(env) && tgmOwner(env) === str(u && u.email).trim().toLowerCase();
+const tgmAllowed = (env, u) => !!tgmOwner(env) && u?.googleEmailVerified !== false && tgmOwner(env) === str(u && u.email).trim().toLowerCase();
 const tgmSlot = async env => 'us:link:' + await sha(tgmOwner(env));
 async function quoteAccess(env, user, cron = false) {
   // 每個請求各自建立設定，避免在共享 env 上留下上一位使用者的授權。
@@ -1260,14 +1280,14 @@ async function quoteMeta(env, ctx) {
   }
   const now = Date.now(), expected = Object.fromEntries(Object.keys(PX_PUBLISH).map(mk => [mk,expectedQuote(mk, now)]));
   return { expected, tw: await last('TW'), two: await last('TWO'), us: (env.TGM_KEY || env.MASSIVE_KEY) ? await last('US') : '', fx: fx.length ? fx[fx.length - 1][0] : '', fxRate: fx.length ? fx[fx.length - 1][1] : 0,
-    twoProvisional:!!g.TWO?.provisional, twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!(env.TGM_KEY || env.MASSIVE_KEY),
+    twGot: (g.TW || {}).got || '', twoGot: (g.TWO || {}).got || '', usGot: ctx.usGot ? new Date(ctx.usGot).toISOString() : env.MASSIVE_KEY ? (g.US || {}).got || '' : '', fxGot: (g.FX || {}).got || '', usOn: !!(env.TGM_KEY || env.MASSIVE_KEY),
     usSource: env.TGM_KEY ? 'TGMCharts' : env.MASSIVE_KEY ? 'Massive' : '',
     usAuthExpired: !!ctx.usAuthExpired, usCanLink: !!env.usCanLink, usNotice: ctx.usNotice || '', after: '盤後更新' };
 }
 /** 記下每個來源最後一次「取得」的時間（和市場日期分開） */
-async function pxMeta(env, mk, d, done, provisional=false) {
+async function pxMeta(env, mk, d, done) {
   // 不同市場在同一輪更新也不會爭寫同一個 KV key。
-  await putJ(env, 'px:meta:' + mk + ':' + d, { d, got:new Date().toISOString(), ...(provisional ? {provisional:true} : done ? {done:d} : {}) }, 800 * 86400);
+  await putJ(env, 'px:meta:' + mk + ':' + d, { d, got:new Date().toISOString(), ...(done ? {done:d} : {}) }, 800 * 86400);
 }
 /* ---- 排程抓行情（每 15 分鐘檢查一次，到了該抓的時間、還沒有那天的資料才抓） ---- */
 function rocDate(v) {
@@ -1278,7 +1298,7 @@ function rocDate(v) {
 async function pxStore(env, mk, d, q, src) {
   const fileKey = 'px:d:' + mk + ':' + d;
   const before = await getJ(env, fileKey);
-  if (!before || (before.src==='TPEx-mirror' && src!==before.src) || JSON.stringify(before.q) !== JSON.stringify(q)) {
+  if (!before || JSON.stringify(before.q) !== JSON.stringify(q)) {
     if (before) await markRevision(env, mk, d);
     await putJ(env, fileKey, { d, src, got: new Date().toISOString(), q });
   }
@@ -1293,7 +1313,7 @@ async function pxStore(env, mk, d, q, src) {
   const days = (await getJ(env, 'px:days:' + mk)) || [];
   if (!days.includes(d)) { days.push(d); days.sort(); const drop = days.splice(0, Math.max(0, days.length - PX_KEEP));
     await env.LEDGER.put('px:days:' + mk, JSON.stringify(days)); for (const x of drop) await env.LEDGER.delete('px:d:' + mk + ':' + x); }
-  await pxMeta(env, mk, d, true, src==='TPEx-mirror');   // 每一步都成功才標「這一天完成」
+  await pxMeta(env, mk, d, true);   // 每一步都成功才標「這一天完成」
 }
 async function markRevision(env, mk, day) {
   const key = 'px:rev:' + mk, days = (await getJ(env, key)) || [];
@@ -1405,42 +1425,6 @@ async function readTW(env, mk, csv, now=Date.now()) {
     return {src,err};
   }
 }
-// 只供私人測試。兩個官方管道都沒更新時才讀取按日整理的櫃買公開資料。
-// 不傳送持股、不採用鏡像的名稱或新增代號，也不以鏡像覆蓋已取得的當日官方行情。
-async function mirrorTWO(day, prior, now) {
-  const url='https://raw.githubusercontent.com/maxhse/tw-stock-data/main/data/ohlcv/'+day.slice(0,4)+'/'+day+'.json.gz';
-  const res=await marketFetch(url,{},4000);
-  if (!res.ok || !res.body || Number(res.headers.get('content-length'))>256000) throw Error('mirror');
-  // 限制解壓後大小，避免異常檔案佔用整個 Worker 的記憶體。
-  const reader=res.body.pipeThrough(new DecompressionStream('gzip')).getReader();
-  const chunks=[]; let size=0;
-  for (;;) {
-    const chunk=await reader.read(); if (chunk.done) break;
-    size+=chunk.value.byteLength;
-    if (size>1000000) { await reader.cancel(); throw Error('size'); }
-    chunks.push(chunk.value);
-  }
-  const data=await new Response(new Blob(chunks)).json();
-  if (data?.date!==day || !data.tpex || Array.isArray(data.tpex)) throw Error('date');
-  const rows=[], codes=Object.keys(prior.q);
-  let matched=0;
-  for (const code of codes) {
-    const bar=data.tpex[code];
-    let o=0,c=0;
-    if (bar!==undefined) {
-      if (!Array.isArray(bar) || bar.length!==7) throw Error('format');
-      const prices=bar.slice(0,4);
-      if (!prices.every(v=>v===null)) {
-        if (!prices.every(v=>Number.isFinite(v)&&v>0&&v<1000000) ||
-            bar[1]<Math.max(bar[0],bar[3]) || bar[2]>Math.min(bar[0],bar[3])) throw Error('price');
-        o=bar[0]; c=bar[3]; matched++;
-      }
-    }
-    rows.push({Date:day,Code:code,Open:o,Close:c,Name:prior.q[code][2]});
-  }
-  if (matched<codes.length*.9) throw Error('partial');
-  return {src:'TPEx-mirror',...twSnapshot('TWO',rows,now)};
-}
 async function fetchTw(env, mk, now=Date.now()) {
   const expected=expectedQuote(mk,now), days=(await getJ(env,'px:days:'+mk))||[], latest=days.at(-1);
   const prior=latest && await getJ(env,'px:d:'+mk+':'+latest);
@@ -1455,17 +1439,13 @@ async function fetchTw(env, mk, now=Date.now()) {
     if (!issue) break;
   }
   const info={mk,expected,primaryIssue,fallback:!!primaryIssue};
-  if (mk==='TWO' && env.TWO_TEST_MIRROR==='1' && latest<expected && prior?.q && (!best || best.d<expected)) {
-    try { best=await mirrorTWO(expected,prior,now); }
-    catch (_) { /* 無同日有效備援時保留上次有效價，交給後續排程 */ }
-  }
   if (!best) return {...info,ok:false,err:issue,fresh:false};
   const {d,q,src,count,traded}=best, fresh=d>=expected;
-  const status={...info,src,d,count,traded,ok:fresh,fresh,provisional:src==='TPEx-mirror'};
+  const status={...info,src,d,count,traded,ok:fresh,fresh};
   // 尚未發布今日收盤時可初始化空庫，但不得把前一日誤報為今天或覆寫較新的資料。
   if (!fresh && latest===d) return {...status,n:0,same:true};
   const old=latest===d?prior:await getJ(env,'px:d:'+mk+':'+d);
-  if (old?.q && old.src!=='TPEx-mirror' && Object.keys(old.q).length===count && Object.keys(q).every(k=>{
+  if (old?.q && Object.keys(old.q).length===count && Object.keys(q).every(k=>{
     const a=old.q[k],b=q[k]; return a && a[0]===b[0] && a[1]===b[1] && a[2]===b[2];
   })) {
     const meta=await getJ(env,'px:meta:'+mk+':'+d);
@@ -1515,7 +1495,7 @@ async function runQuotes(env, nowMs) {
           return;
         }
         const have = await getJ(env,'px:d:' + mk + ':' + d);
-        if (!have?.q || have.src==='TPEx-mirror') return fetchTw(env,mk,nowMs);
+        if (!have?.q) return fetchTw(env,mk,nowMs);
         await pxStore(env, mk, d, have.q, have.src || mk);
         return { ok:true, d, repaired:true };
       });
@@ -2226,7 +2206,7 @@ async function api(env, body, origin, ctx) {
     const id = a === 'create' ? await createSheet(token) : str(body.id).trim();
     if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new AppError('bad_sheet');
     if (a === 'use') await checkFormat(token, id);
-    const keep = u.sheet; u.tabs = 0; await ensureTabs(token, id, u, env);
+    const keep = u.sheet; await ensureTabs(token, id, u, env, true);
     // 全部讀取成功才切換；讀失敗就還是連著原本的表
     let m;
     try { ({ m } = await commit(token, id, () => {})); }
@@ -2439,6 +2419,14 @@ export default {
     }
   },
   // 兩個排程：每天 19:00 UTC 備份；每 15 分鐘檢查行情（沒到時間或已經有資料就什麼都不做）
-  async scheduled(event, env, ctx) { ctx.waitUntil(event && event.cron && event.cron !== '0 19 * * *' ? runQuotes(env) : runBackups(env)); }
+  async scheduled(event, env, ctx) {
+    if (event?.cron === '*/15 * * * *') {
+      ctx.waitUntil(runQuotes(env).then(rows => {
+        // 只留市場、日期、資料來源與結果，不記錄帳本、持股、金鑰或使用者資料。
+        for (const {mk,ok,src,d,expected,fresh,primaryIssue} of rows)
+          console.log('market',JSON.stringify({mk,ok,src,d,expected,fresh,primaryIssue}));
+      }));
+    } else if (event?.cron === '0 19 * * *') ctx.waitUntil(runBackups(env));
+  }
 };
 
