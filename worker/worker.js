@@ -15,7 +15,7 @@
  * 股價每 15 分鐘檢查一次。備份排程為 0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.11';
+const VERSION = '2026-12-17.12';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -1332,9 +1332,18 @@ async function seedOfficial(env, body, ctx = null) {
       // 不只空庫。排程中斷、休假後尚未補到最近交易日時，使用者查詢也可補抓。
       if ((mk === 'FX' ? latest?.[0] : latest) >= expected || await env.LEDGER.get(key)) continue;
       await putJ(env, key, true, 300);
-      const job = mk === 'FX' ? fetchFx(env) : fetchTw(env,mk);
+      const background = !!latest && !!ctx?.waitUntil;
+      const job = mk === 'FX' ? fetchFx(env) : fetchTw(env,mk,Date.now(),background);
       if (latest && ctx?.waitUntil) ctx.waitUntil(job.catch(()=>{}));
-      else await job;
+      else {
+        const first=await job;
+        // 首次開啟時沒有任何上櫃行情。先回傳其他搜尋結果，再用背景時限補一次。
+        // 限制在網路失敗，不重送明確的 HTTP 限流、拒絕或無效資料。
+        if (mk==='TWO' && ctx?.waitUntil && !first.ok && 'primaryIssue' in first && 'err' in first &&
+            [first.primaryIssue,first.err].every(x=>x==='timeout'||x==='unavailable')) {
+          ctx.waitUntil(fetchTw(env,mk,Date.now(),true).then(recordMarket).catch(()=>{}));
+        }
+      }
     } catch (_) { /* 查詢可用手動價或已存行情，排程會再試 */ }
   }
 }
@@ -1404,17 +1413,18 @@ function twSnapshot(mk, arr, now) {
   return {d,q,count,traded};
 }
 /** @returns {Promise<{src:string,err?:string,d?:string,q?:Object,count?:number,traded?:number}>} */
-async function readTW(env, mk, csv, now=Date.now()) {
+async function readTW(env, mk, csv, now=Date.now(), background=false) {
   const [name,api,url]=TW_FEEDS[mk], src=name+(csv?'-CSV':'');
+  const slow=background && mk==='TWO';
   try {
     let arr;
     if (csv) {
-      const res=await marketFetch(url,{headers:{Accept:'text/csv, application/csv, */*'}},4500);
+      const res=await marketFetch(url,{headers:{Accept:'text/csv, application/csv, */*'}},slow?6500:4500);
       if (!res.ok) return {src,err:'HTTP '+res.status};
       arr=twCSV(mk,await res.text());
     } else {
       const custom=mk==='TW'?env.TWSE_URL:env.TPEX_URL;
-      const result=await officialData(custom||api,[1800,1300]);
+      const result=await officialData(custom||api,slow?[8000,5000]:[1800,1300]);
       if (result.err) return {src,err:result.err};
       arr=result.data;
     }
@@ -1425,13 +1435,13 @@ async function readTW(env, mk, csv, now=Date.now()) {
     return {src,err};
   }
 }
-async function fetchTw(env, mk, now=Date.now()) {
+async function fetchTw(env, mk, now=Date.now(), background=false) {
   const expected=expectedQuote(mk,now), days=(await getJ(env,'px:days:'+mk))||[], latest=days.at(-1);
   const prior=latest && await getJ(env,'px:d:'+mk+':'+latest);
   const minimum=prior?.q ? Object.keys(prior.q).length*.9 : 0;
   let best, primaryIssue='', issue='';
   for (const csv of [false,true]) {
-    const r=await readTW(env,mk,csv,now);
+    const r=await readTW(env,mk,csv,now,background);
     issue=r.err || (r.count<minimum?'partial':latest && r.d<latest?'older':r.d<expected?'stale':'');
     if (!csv) primaryIssue=issue;
     if (issue && issue!=='stale') continue;
@@ -1482,6 +1492,11 @@ async function fetchUs(env, d) {
   if (!Object.keys(q).length) return { mk: 'US', ok: true, d, n: 0, none: true };
   await pxStore(env, 'US', d, q, 'Massive'); return { mk: 'US', ok: true, d, n: Object.keys(q).length };
 }
+// 只留市場、日期、資料來源與結果，不記錄帳本、持股、金鑰或使用者資料。
+function recordMarket(row) {
+  const {mk,ok,src,d,expected,fresh,primaryIssue}=row;
+  console.log('market',JSON.stringify({mk,ok,src,d,expected,fresh,primaryIssue}));
+}
 async function runQuotes(env, nowMs) {
   nowMs = nowMs || Date.now(); const log = [], T = 'Asia/Taipei', N = 'America/New_York';
   const safe = async f => { try { return await f(); } catch (_) { return { ok: false, err: '行情更新失敗，稍後重試' }; } };
@@ -1491,11 +1506,11 @@ async function runQuotes(env, nowMs) {
     for (const mk of ['TW', 'TWO']) {
       const r = await safe(async () => {
         if ((await getJ(env,'px:meta:' + mk + ':' + d))?.done === d) {
-          if (hm < '18:00' && hm.endsWith(':00')) return fetchTw(env,mk,nowMs);
+          if (hm < '18:00' && hm.endsWith(':00')) return fetchTw(env,mk,nowMs,true);
           return;
         }
         const have = await getJ(env,'px:d:' + mk + ':' + d);
-        if (!have?.q) return fetchTw(env,mk,nowMs);
+        if (!have?.q) return fetchTw(env,mk,nowMs,true);
         await pxStore(env, mk, d, have.q, have.src || mk);
         return { ok:true, d, repaired:true };
       });
@@ -2421,11 +2436,7 @@ export default {
   // 兩個排程：每天 19:00 UTC 備份；每 15 分鐘檢查行情（沒到時間或已經有資料就什麼都不做）
   async scheduled(event, env, ctx) {
     if (event?.cron === '*/15 * * * *') {
-      ctx.waitUntil(runQuotes(env).then(rows => {
-        // 只留市場、日期、資料來源與結果，不記錄帳本、持股、金鑰或使用者資料。
-        for (const {mk,ok,src,d,expected,fresh,primaryIssue} of rows)
-          console.log('market',JSON.stringify({mk,ok,src,d,expected,fresh,primaryIssue}));
-      }));
+      ctx.waitUntil(runQuotes(env).then(rows => rows.forEach(recordMarket)));
     } else if (event?.cron === '0 19 * * *') ctx.waitUntil(runBackups(env));
   }
 };

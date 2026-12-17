@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname,'..','worker','worker.js'),'utf8').split('export { runQuotes')[0];
-const make = new Function('Date','fetch',src+'\nreturn {fetchTw,runQuotes,pxCtx,pxWatch,stockQuotes,stockSearch};');
+const make = new Function('Date','fetch',src+'\nreturn {fetchTw,runQuotes,pxCtx,pxWatch,stockQuotes,stockSearch,seedOfficial};');
 const today='2026-12-17', roc='1151217', prior='1151216', next='1151218';
 const feeds = {
   TW:{
@@ -71,6 +71,32 @@ function harness() {
     run:()=>w.runQuotes(env,now)
   };
 }
+
+test('cold TPEx timeout returns before a delayed background recovery; two lookups share the cooldown',async()=>{
+  const h=harness(), jobs=[],ctx={waitUntil:p=>jobs.push(p)};
+  let tries=0, release;
+  const pending=new Promise(done=>{release=done});
+  h.serve('TWO',()=>++tries<=2?timeout():pending,timeout);
+  const req={action:'stockQuotes',ids:['TWO:6488']};
+  await h.w.seedOfficial(h.env,req,ctx);
+  assert.equal(jobs.length,1);
+  assert(!h.get('px:days:TWO'));
+  await h.w.seedOfficial(h.env,req,ctx);
+  assert.equal(jobs.length,1);
+  release(json('TWO')());
+  await Promise.all(jobs);
+  assert.deepEqual(h.get('px:days:TWO'),[today]);
+  assert.equal(h.get('px:d:TWO:'+today).q['6488'][1],312.5);
+  assert.equal(tries,3);
+});
+
+test('no extra requests after explicit refusal or a 429',async()=>{
+  const h=harness(), jobs=[];
+  h.serve('TWO',()=>new Response('',{status:429}),()=>new Response('',{status:403}));
+  await h.w.seedOfficial(h.env,{action:'stockQuotes',ids:['TWO:6488']},{waitUntil:p=>jobs.push(p)});
+  assert.deepEqual(h.calls,[feeds.TWO.primary,feeds.TWO.csv]);
+  assert.equal(jobs.length,0);
+});
 
 for(const [mk,f] of Object.entries(feeds)){
   test(mk+' valid current JSON requires no backup or redundant writes',async()=>{
