@@ -48,7 +48,7 @@ iPhone / 瀏覽器（PWA）
 | `POST /api` `{session, action, …}` | `me`、`create`、`use`、`token`、`list`、`batch`、`backup`、`quickReset`、`logout`、`forget`；股票：`stockSearch {q}`、`stockQuotes {ids, at}`、`stockValue {holdings, at}`（試算，和儲存同一套規則）（`batch` 的 op：`stockSave`、`stockAdjDelete`、`stockAdjRename`）；共享旅行：`tripShare`、`tripPeek`、`tripJoin`、`tripLeave`（op 帶 `trip` 欄位就寫進那趟的共享分帳表） |
 | `POST /quick/<代碼>` `{amount, merchant, card}` 或 `{text}` | iPhone 捷徑自動記帳，記成「待確認」 |
 | Cron `0 19 * * *` | 每月 1 號替開啟備份的使用者複製一份試算表，保留 12 份 |
-| Cron `*/15 * * * *` | 行情：台股（上市、上櫃）台北時間平日 14:00 後、央行美元匯率 16:30 後、美股（有金鑰才抓）紐約 17:00 後；每天每個市場只存一次，沒到時間或已經有資料就什麼都不做 |
+| Cron `*/15 * * * *` | 行情：台股（上市、上櫃）台北時間平日 14:00 後、央行美元匯率 16:30 後、美股（有金鑰才抓）紐約 20:15 後（免費方案當天資料這時才有）；每天每個市場只存一次，沒到時間或已經有資料就什麼都不做 |
 
 ### 股票與 ETF
 
