@@ -22,7 +22,7 @@ iPhone / 瀏覽器（PWA）
 - **資料不經手開發者**：只要求 `drive.file`（非敏感範圍），App 只碰得到自己建立、或使用者用 Google Picker 選給它的檔案。Worker 的 KV 只存 Google 帳戶 ID、email、AES-GCM 加密的 refresh token、試算表 ID、備份設定；不存帳目內容。
 - **共享旅行**：發起人把一趟旅行的分帳搬到自己雲端硬碟的另一份表，邀請連結 `#join=<代碼>`。旅伴用自己的 Google 帳戶加入後，伺服器確認成員身分、用發起人的授權讀寫那份表，所以旅伴不需要那份檔案的 drive.file 權限。表裡存真名，回給每個人時把他自己換成「我」，App 端的分帳程式碼不用分兩套。
 - **離線優先**：每個修改都是一個 op（`upsert`、`delete`、`account`、`split`…）先進 outbox，畫面用「伺服器快照＋未送出的 ops」即時算出（`applyOps`），連上網路後批次送出（`action:'batch'`），伺服器回傳新快照。
-- **試算表就是資料庫**：分頁 `紀錄`、`預算`（帳戶）、`分類`、`固定收支`、`匯率`（GOOGLEFINANCE）、`分帳`、`旅伴`。使用者可以直接在試算表裡看、改、手動加列。
+- **試算表就是資料庫**。一般分頁包含 `紀錄`、`預算`（帳戶）、`分類`、`固定收支`、`匯率`（GOOGLEFINANCE）、`分帳`、`旅伴`。可以在表裡查看、改交易備註、調整外觀，或新增符合欄位規則、未填 ID 的交易。請在 App 內修改帳戶、已入帳金額、持股和交割。
 - **衍生資料在前端算**：餘額、信用卡本期／未出帳、貸款本金利息拆分、固定收支補記、統計、分帳結清建議都在 `index.html` 裡計算；固定收支和貸款用確定性的 id（例如 `r_<規則>_<YYYYMM>`），重複執行不會記兩次。
 - **iPhone 主畫面 App 的登入**：OAuth 可能在 Safari 完成而不是回到 PWA，所以 App 帶一個隨機 `state`，在 `auth.html` 換完 token 後，Worker 把 session 暫存在這個 nonce 底下，PWA 輪詢 `/auth/poll` 取回。
 
@@ -59,7 +59,17 @@ iPhone / 瀏覽器（PWA）
 - 改帳戶「目前餘額」：有紀錄的帳戶記一筆今天的「餘額調整」收入或支出（過去不動）；沒有紀錄的新帳戶直接設起始金額。生效時間用交易所當地的開盤、收盤時間（美股含夏令時間、提早收盤）。
 - 上市使用 TWSE `STOCK_DAY_ALL`，上櫃使用 TPEx `tpex_mainboard_quotes`，美元匯率使用中央銀行 `FTDOpenData_Day`。可用 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL` 指定來源。首次搜尋或查價時，缺少的資料會先嘗試載入。
 
-### v79 測試與啟用
+### v80 試算表防護
+
+Google 版第一次連線時，會在 7 個一般分頁的標題列和 4 個股票分頁加上編輯警告。原有保護和自訂分頁保留。這項提醒允許本人繼續編輯，沒有改變檔案分享權限。
+
+同步會檢查分頁識別碼、欄位、日期、金額、股數、幣別和版本關聯。第一次成功核對時，Worker 將帳戶核心資料、既有交易的金額與識別欄位、4 個股票分頁的筆數和摘要存入該表的 PROJECT 版本資料。後續每次 App 儲存都在同一批次更新資料和摘要，不在 KV 複製帳目。每日匯率變化、備註與外觀不觸發暫停。第一次建立摘要前就消失的整列資料可能無從辨識。
+
+發現異常時，App 暫停自動同步，顯示上次成功核對的時間和金額。新記錄保留在原裝置、原帳號和原帳本的待傳清單。用「查看試算表」檢查有問題的分頁，可從 Google 版本記錄複製舊版比對，確認其他新交易都保留後再還原誤改處。回到 App 按「重新檢查」。核對通過才以原本的操作編號補傳。未上傳前請勿清除網站資料。
+
+此保護用於減少誤改。請避免在 App 同步的同一瞬間編輯相同的儲存格，Google 手動編輯不會取得 App 的寫入鎖。先在測試專案驗證，部署時前後端應搭配同一版本。
+
+### 測試與啟用
 
 1. 部署 `worker/worker.js` 到測試 Worker，綁定獨立 KV `LEDGER`。沿用既有 Google OAuth 設定方式，填入 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（Secret）、`ENC_KEY`（32 bytes base64，Secret）、`APP_ORIGIN` 和 `REDIRECT_URI`。測試站的 `config.js` 要指向同一台測試 Worker。用空白測試帳本，避免新舊 Worker 同時寫入同一帳本。完整流程見 `publish.html`。
 2. 保留每月備份排程，另加行情排程 `*/15 * * * *`。台股及匯率不用金鑰。只填總市值不會查價，逐檔才會自動更新。
@@ -69,7 +79,7 @@ iPhone / 瀏覽器（PWA）
 
 依 [TGMCharts 方案](https://tgmcharts.com/developers/docs/authentication-and-limits) 與 [使用條款第 19 條](https://tgmcharts.com/terms)，2026-12-17 免費額度為每帳號每日 500 單位，可作個人或內部用途。**公開版請保留私人行情限制**。如需對其他使用者顯示，須先確認授權。原有 Massive 日檔及搜尋保留為獨立選項，僅在有適用授權時設定 `MASSIVE_KEY` 與選用的 `MASSIVE_BASE`。
 
-### v79 同步與估值驗收
+### v80 同步與估值驗收
 
 - 保留舊版裝置的未傳紀錄。遇到帳戶消失或幣別已改的情形，請核對「待確認」草稿中的收付帳戶。舊手機無法處理這類草稿時會保留整批待傳資料。
 - 升級前後比對原有分頁與淨資產。初始化會一併建立股票分頁和標題。已綁定的股票分頁若被替換或更改標題，請先核對試算表。
@@ -86,6 +96,7 @@ iPhone / 瀏覽器（PWA）
 
 ```sh
 node --test tests/worker-ledger.cjs tests/us-quotes.cjs
+node tests/guard-ui.cjs
 node tests/quotes.cjs
 node tests/stock-panel.cjs
 node tests/sync-drafts.cjs

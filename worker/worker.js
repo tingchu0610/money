@@ -15,10 +15,10 @@
  * Cron Trigger：0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.6';
+const VERSION = '2026-12-17.8';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
-const TABS_V = 10;
+const TABS_V = 11;
 const SESSION_TTL = 400 * 86400;
 
 const TX = '紀錄', ACC = '預算', CAT = '分類', RULE = '固定收支', RATE = '匯率', SPLIT = '分帳', MEM = '旅伴';
@@ -56,7 +56,20 @@ const KIND_TO = { out: '支出', in: '收入', xfer: '轉帳' };
 const KIND_FROM = { '支出': 'out', '收入': 'in', '轉帳': 'xfer', out: 'out', in: 'in', xfer: 'xfer' };
 const CUR_RE = /^[A-Z]{3}$/, ICON_RE = /^[a-z0-9-]{1,20}$/, COLOR_RE = /^#[0-9a-fA-F]{6}$/, IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
-class AppError extends Error { constructor(code, status, msg) { super(msg || code); this.code = code; this.status = status || 400; } }
+class AppError extends Error {
+  /** @type {string|undefined} */ sheetTab;
+  /** @type {number|undefined} */ sheetGid;
+  /** @type {string|undefined} */ reason;
+  constructor(code, status, msg) { super(msg || code); this.code = code; this.status = status || 400; }
+}
+function ledgerGuard(tab, message, reason = 'invalid') {
+  return Object.assign(new AppError('ledger_guard', 409, message), { sheetTab: tab, reason });
+}
+function atTab(id, tab, error) {
+  const gid = SHEETID.get(id)?.[tab];
+  if (Number.isSafeInteger(gid) && gid >= 0) error.sheetGid = gid;
+  return error;
+}
 
 /* ---------- 小工具 ---------- */
 const num = v => { const n = Number(String(v === undefined || v === null ? '' : v).replace(/[,\s$]/g, '')); return isFinite(n) ? n : 0; };
@@ -158,59 +171,111 @@ const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const rng = (tab, a, b) => `'${tab}'!${a}:${b}`;
 
-const stockHeader = (t, row) => HEAD[t].every((h, c) => str(row?.[c]).trim() === h);
-const stockTabError = t => new AppError('bad_format', 409, '「' + t + '」的表頭或分頁識別碼已變更，請核對原始分頁，暫不寫入');
+const matchesHeader = (t, row) => HEAD[t].every((h, c) => str(row?.[c]).trim() === h);
+const stockTabError = t => Object.assign(new AppError('bad_format', 409, '請確認「' + t + '」分頁和第一列的欄位是否被更動。'), { sheetTab: t, reason: 'layout' });
+const tabError = (t, title = t) => STOCK_TABS.includes(t) ? stockTabError(title) :
+  ledgerGuard(t, '請確認「' + t + '」分頁和第一列的欄位是否被更動。', 'layout');
+const PROTECTION_FIELDS = 'protectedRanges(protectedRangeId,range,unprotectedRanges,warningOnly)';
+const TAB_FIELDS = 'sheets(properties(title,sheetId,gridProperties(columnCount)),' + PROTECTION_FIELDS + ')';
+
+// 沿用同一次讀取版本的分頁資料。已經有保護的地方不更改權限，也不影響自訂分頁或共享旅行表。
+async function checkBoundTabs(token, id, pages, retry = true) {
+  const bound = SHEETID.get(id), requests = [];
+  const byName = new Map((pages || []).map(s => [s.properties.title, s]));
+  const taken = new Set((pages || []).flatMap(s => (s.protectedRanges || []).map(p => p.protectedRangeId)));
+  for (const [i, t] of Object.keys(HEAD).entries()) {
+    const page = byName.get(nm(id, t)), sid = bound?.[t], stock = STOCK_TABS.includes(t);
+    if (sid === undefined || !page || page.properties.sheetId !== sid ||
+        page.properties.gridProperties?.columnCount < HEAD[t].length) throw tabError(t, nm(id, t));
+    const covered = (page.protectedRanges || []).some(p => {
+      const r = p.range;
+      if (!r || r.startRowIndex || r.startColumnIndex) return false;
+      // 保留使用者自己的整頁保護和例外範圍。股票分頁必須涵蓋將來新增的資料列。
+      if (r.endRowIndex == null && r.endColumnIndex == null) return true;
+      return !stock && (r.endColumnIndex == null || r.endColumnIndex >= HEAD[t].length);
+    });
+    if (covered) continue;
+    // 同時開啟兩台裝置時，相同的保護 ID 只會有一台建立成功。
+    let protectedRangeId = 1784625200 + i;
+    while (taken.has(protectedRangeId)) protectedRangeId += 100;
+    taken.add(protectedRangeId);
+    const range = stock ? { sheetId: sid } : { sheetId: sid, startRowIndex: 0, endRowIndex: 1 };
+    requests.push({ addProtectedRange: { protectedRange: {
+      protectedRangeId, range, warningOnly: true,
+      description: stock ? 'Maneki Neko｜請在 App 裡調整股票，以免影響淨資產。' : 'Maneki Neko｜請保留這一列的欄位名稱和順序。'
+    } } });
+  }
+  if (!requests.length) return;
+  try {
+    await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
+  } catch (e) {
+    if (e.code !== 'google_400') throw e;
+    if (!retry) throw ledgerGuard('', '無法設定試算表的編輯提醒，請確認分頁和保護範圍。', 'protection');
+    const meta = await g(token, SHEETS + id + '?fields=' + TAB_FIELDS);
+    await checkBoundTabs(token, id, meta.sheets, false);
+  }
+}
+
 async function ensureTabs(token, id, u, env) {
-  if (u.tabs === TABS_V && u.tabsFor === id) return;
+  const bound = u.sheetIdsBy?.[id] || {};
+  if (u.tabs === TABS_V && u.tabsFor === id && Object.keys(HEAD).every(t => bound[t] !== undefined)) return;
   const meta = await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId,gridProperties(columnCount)))');
   const have = new Map((meta.sheets || []).map(s => [s.properties.title, s.properties.sheetId]));
+  const widths = new Map((meta.sheets || []).map(s => [s.properties.title, s.properties.gridProperties?.columnCount]));
   // 只認完整表頭。若這本帳已經綁定過分頁，名稱、實體 ID 和表頭必須同時符合。
-  const previous = aliasOf(u, id), bound = u.sheetIdsBy?.[id] || {}, al = {};
+  const previous = aliasOf(u, id), al = {};
+  const core = Object.keys(HEAD).filter(t => !STOCK_TABS.includes(t));
+  for (const t of core) if (!have.has(t) || (bound[t] !== undefined && have.get(t) !== bound[t])) throw tabError(t);
   const candidate = (name, t) => name === t || name === t + '（Maneki Neko）' ||
     (name.startsWith(t + '（Maneki Neko ') && /^\d+）$/.test(name.slice((t + '（Maneki Neko ').length)));
-  const look = [...have.keys()].filter(n => STOCK_TABS.some(t => candidate(n, t)));
+  const look = [...have.keys()].filter(n => core.includes(n) || STOCK_TABS.some(t => candidate(n, t)));
   const headers = new Map();
   if (look.length) {
-    const j = await g(token, SHEETS + id + '/values:batchGet?' + look.map(t => 'ranges=' + encodeURIComponent(rng(t, 'A1', 'N1'))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE');
+    const j = await g(token, SHEETS + id + '/values:batchGet?' + look.map(t =>
+      'ranges=' + encodeURIComponent(rng(t, 'A1', COL(Math.min(15, widths.get(t) || 15)) + '1'))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE');
     look.forEach((n, i) => headers.set(n, j.valueRanges?.[i]?.values?.[0]));
   }
   for (const t of STOCK_TABS) {
     const saved = previous[t] || t;
     if (bound[t] !== undefined || previous[t]) {
-      if ((bound[t] !== undefined && have.get(saved) !== bound[t]) || !stockHeader(t, headers.get(saved)))
-        throw stockTabError(t);
+      if ((bound[t] !== undefined && have.get(saved) !== bound[t]) || !matchesHeader(t, headers.get(saved)))
+        throw stockTabError(saved);
       if (saved !== t) al[t] = saved;
       continue;
     }
     // 全新帳本或重新登入。中斷後重試時找回已經有完整標題的原分頁或別名。
-    const matching = look.filter(n => candidate(n, t) && stockHeader(t, headers.get(n)));
+    const matching = look.filter(n => candidate(n, t) && matchesHeader(t, headers.get(n)));
     if (matching.length > 1) throw stockTabError(t);
     if (matching.length) { if (matching[0] !== t) al[t] = matching[0]; continue; }
     if (have.has(t)) {
+      // 既有表頭只壞了一部分時，不把它誤判為同名的自訂分頁。
+      const labels = (headers.get(t) || []).map(x => str(x).trim());
+      if (HEAD[t].filter(h => labels.includes(h)).length >= 3) throw stockTabError(t);
       let n = t + '（Maneki Neko）', k = 2;
       while (have.has(n)) n = t + '（Maneki Neko ' + k++ + '）';
       al[t] = n;
     }
   }
+  // 已有部分股票分頁時，缺頁可能是誤刪。只有未綁定的同名自訂分頁才能改用別名新建。
+  const missing = STOCK_TABS.filter(t => !have.has(al[t] || t));
+  const lost = missing.find(t => !al[t]);
+  if (lost && missing.length !== STOCK_TABS.length) throw stockTabError(lost);
+  // 只接受舊版已知的欄位順序與末尾尚未加入的欄位。已綁定的表頭不能自動修補。
+  const legacyMin = { [TX]: 9, [ACC]: 3, [CAT]: 3, [RULE]: 10, [RATE]: 2 };
+  const extend = [];
+  for (const t of core) {
+    const row = headers.get(t) || [], need = HEAD[t];
+    if (matchesHeader(t, row)) continue;
+    const c = need.findIndex((h, j) => str(row[j]).trim() !== h);
+    if (bound[t] !== undefined || c < (legacyMin[t] || need.length) || row.slice(c).some(x => str(x).trim())) throw tabError(t);
+    const sid = have.get(t), width = widths.get(t);
+    if (width < need.length) extend.push({ appendDimension: { sheetId: sid, dimension: 'COLUMNS', length: need.length - width } });
+    extend.push({ updateCells: { start: { sheetId: sid, rowIndex: 0, columnIndex: c },
+      rows: sheetRows([need.slice(c)]), fields: 'userEnteredValue' } });
+  }
+  if (extend.length) await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: extend }) });
   u.tabAliasBy = { ...(u.tabAliasBy || {}), [id]: al }; u.tabAlias = al; u.tabAliasFor = id; ALIAS.set(id, al);
   const keys = Object.keys(u.tabAliasBy); for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete u.tabAliasBy[k];
-  // 舊的表欄位不夠（例如「分類」新增了「顏色」欄）：補欄位、更新標題列
-  const logical = title => Object.keys(HEAD).find(t => nm(id, t) === title);
-  const narrow = (meta.sheets || []).filter(s => logical(s.properties.title) && (s.properties.gridProperties || {}).columnCount < HEAD[logical(s.properties.title)].length);
-  if (narrow.length) {
-    await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: narrow.map(s => ({ appendDimension: { sheetId: s.properties.sheetId, dimension: 'COLUMNS', length: HEAD[logical(s.properties.title)].length - s.properties.gridProperties.columnCount } })) }) });
-    await g(token, SHEETS + id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: narrow.map(s => ({ range: rng(s.properties.title, 'A1', COL(HEAD[logical(s.properties.title)].length) + '1'), values: [HEAD[logical(s.properties.title)]] })) }) });
-  }
-  // 欄數夠、但標題格是空的（例如固定收支的 K1）：只補空白的標題格，不動使用者自己寫的
-  const present = Object.keys(HEAD).filter(t => have.has(nm(id, t)));
-  if (present.length) {
-    const j = await g(token, SHEETS + id + '/values:batchGet?' + present.map(t => 'ranges=' + encodeURIComponent(rng(nm(id, t), 'A1', COL(HEAD[t].length) + '1'))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
-    const fill = [];
-    present.forEach((t, i) => { const row = ((j.valueRanges[i] || {}).values || [])[0] || [];
-      HEAD[t].forEach((h, c) => { if (str(row[c]).trim() === '') fill.push({ range: rng(nm(id, t), COL(c + 1) + '1', COL(c + 1) + '1'), values: [[h]] }); }); });
-    if (fill.length) await g(token, SHEETS + id + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: fill }) });
-  }
-  const missing = Object.keys(HEAD).filter(t => !have.has(nm(id, t)));
   if (missing.length) {
     // 四個股票分頁與完整標頭同一批建立。即使下一步的通用 seed 失敗，
     // 或建立成功但回覆遺失，下一次核對表頭就能找回原分頁，不接管使用者自己的空白頁。
@@ -218,21 +283,21 @@ async function ensureTabs(token, id, u, env) {
     for (const t of missing) {
       const properties = { title: nm(id, t), gridProperties: { frozenRowCount: 1 } };
       requests.push({ addSheet: { properties } });
-      if (!STOCK_TABS.includes(t)) continue;
       let sid;
       do { sid = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff; } while (!sid || taken.has(sid));
       taken.add(sid);
       properties.sheetId = sid;
+      have.set(properties.title, sid);
       requests.push({ updateCells: { start: { sheetId: sid, rowIndex: 0, columnIndex: 0 },
         rows: sheetRows([HEAD[t]]), fields: 'userEnteredValue' } });
     }
     await g(token, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
     await seed(token, id, missing);
   }
-  // 股票分頁的數字 ID（只往下新增用）
-  const meta2 = missing.length ? await g(token, SHEETS + id + '?fields=sheets(properties(title,sheetId))') : meta, sids = {};
-  for (const sh of meta2.sheets || []) { const t = logical(sh.properties.title); if (t) sids[t] = sh.properties.sheetId; }
-  u.sheetIdsBy = { ...(u.sheetIdsBy || {}), [id]: sids }; SHEETID.set(id, sids);
+  // 下一步 ledgerRevision 會再次比對實體分頁，並一併檢查編輯提醒。
+  const sids = Object.fromEntries(Object.keys(HEAD).map(t => [t, have.get(nm(id,t))]));
+  SHEETID.set(id, sids);
+  u.sheetIdsBy = { ...(u.sheetIdsBy || {}), [id]: sids };
   const ks = Object.keys(u.sheetIdsBy); for (const k of ks.slice(0, Math.max(0, ks.length - 20))) delete u.sheetIdsBy[k];
   u.tabs = TABS_V; u.tabsFor = id;
   await putJ(env, 'u:' + u.sub, u);
@@ -268,16 +333,23 @@ async function createSheet(token) {
   return ss.spreadsheetId;
 }
 
-/** 讀幾個分頁（每個分頁從第 2 列開始），每列補齊到固定欄數 */
+/** 表頭與資料在同一次讀取中核對，回傳第 2 列起的固定欄寬資料。 */
 async function readTabs(token, id, tabs) {
-  const q = tabs.map(t => 'ranges=' + encodeURIComponent(rng(nm(id, t), STOCK_TABS.includes(t) ? 'A1' : 'A2', COL(WIDTH[t])))).join('&');
-  const j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
+  const q = tabs.map(t => 'ranges=' + encodeURIComponent(rng(nm(id, t), 'A1', COL(HEAD[t].length)))).join('&');
+  let j;
+  try {
+    j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
+  } catch (e) {
+    if (e.code !== 'google_400') throw e;
+    const t = tabs.find(t => e.message.includes(nm(id, t)));
+    if (t) throw atTab(id,t,tabError(t, nm(id, t)));
+    throw ledgerGuard('', '找不到原來的記帳欄位，請確認分頁名稱和欄位順序。', 'layout');
+  }
   const out = {};
   tabs.forEach((t, i) => {
-    const rows = j.valueRanges[i]?.values || [], stock = STOCK_TABS.includes(t);
-    // 已通過遷移的帳本也可能在外部更名、換頁。核對本次讀到的標題後才可寫入。
-    if (stock && !stockHeader(t, rows[0])) throw stockTabError(t);
-    out[t] = rows.slice(stock ? 1 : 0).map(r => {
+    const rows = j.valueRanges?.[i]?.values || [];
+    if (!matchesHeader(t, rows[0])) throw atTab(id,t,tabError(t, nm(id, t)));
+    out[t] = rows.slice(1).map(r => {
       const a = r.slice(0, WIDTH[t]); while (a.length < WIDTH[t]) a.push(''); return a;
     });
   });
@@ -300,10 +372,134 @@ async function changedSince(token, m) {
 // Sheets 的 metadataId 在同一試算表內唯一。只刪除本次讀到的舊值，並在同一個
 // 原子 batchUpdate 建立相同 ID 的新值。別台搶先改過時，舊值已不符，重複 ID
 // 會使整批失敗（第一次兩台同時建立亦同）。不在 KV 持有鎖，不寫入帳戶資料。
+// Only hashes are stored in PROJECT metadata on this spreadsheet. Each digest is
+// replaced atomically with its own data, so a second device sees the same reference.
+// Quote changes, formatting, notes and budgets are not a new ledger revision by themselves.
+const GUARDED = [ACC, TX, STK, HOLD, VAL, SADJ];
+const hasCell = v => str(v).trim() !== '';
+const rowPresent = r => r.some(hasCell);
+const validDay = v => {
+  if (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(str(v).trim())) return false;
+  const d = dateStr(v), ms = Date.parse(d + 'T00:00:00Z');
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === d;
+};
+const validTime = v => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(str(v)) &&
+  validDay(str(v).slice(0,10)) && Number.isFinite(Date.parse(v)) && str(v).slice(11,13) < '24';
+const numericCell = v => typeof v === 'number' ? Number.isFinite(v) :
+  /^-?\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(str(v).trim()) && Number.isFinite(Number(str(v).replace(/[,$]/g,'')));
+const failCell = (m, t, i, label) => {
+  throw atTab(m.id,t,ledgerGuard(nm(m.id,t), '「' + nm(m.id,t) + '」第 ' + (i+2) + ' 列' + label + '，請核對後再試。', 'row'));
+};
+function validateLedger(m) {
+  const accounts = new Map(), versions = new Map(), heads = new Map(), pairs = new Set(), moves = new Map();
+  const rows = (t, check) => {
+    const seen = new Set();
+    (m[t] || []).forEach((r,i) => {
+      if (!rowPresent(r)) return;
+      const required = (ok, text) => { if (!ok) failCell(m,t,i,text); };
+      const key = check(r,i,required,str(r[0]).trim());
+      if (key !== undefined) { required(key && !seen.has(key),'的名稱或編號重複或空白'); seen.add(key); }
+    });
+  };
+  rows(ACC, (r,i,ok,name) => {
+    const cur = str(r[5]).trim() || 'TWD';
+    ok(CUR_RE.test(cur),'的幣別不正確');
+    ok(!hasCell(r[6]) || numericCell(r[6]),'的期初餘額不是數字');
+    accounts.set(name,cur);
+    return name;
+  });
+  rows(TX, (r,i,ok,id) => {
+    const kind = KIND_FROM[str(r[1]).trim()], from = str(r[5]).trim(), to = str(r[6]).trim();
+    ok(['in','out','xfer'].includes(kind),'的交易類型不正確');
+    ok(validDay(r[2]),'的日期不正確');
+    ok(numericCell(r[3]) && [7,11,12,14].every(c => !hasCell(r[c]) || numericCell(r[c])),'的金額或匯率不正確');
+    ok(!hasCell(r[10]) || CUR_RE.test(str(r[10]).trim()),'的幣別不正確');
+    // Older versions keep history for deleted accounts. A brand-new manual
+    // transaction must have a matching account before the App assigns an ID.
+    if (!id && !truthy(r[13])) ok(accounts.has(from) && (kind !== 'xfer' || accounts.has(to)),'找不到對應的帳戶');
+    if (from && accounts.has(from) && hasCell(r[10])) ok(accounts.get(from) === str(r[10]).trim(),'的帳戶幣別不符');
+    return id || undefined;
+  });
+  for (const t of [RULE, SPLIT]) rows(t, (r,i,ok,id) => {
+    if (t === SPLIT) ok(validDay(r[2]) && numericCell(r[4]),'的日期或金額不正確');
+    else ok(numericCell(r[2]),'的金額不正確');
+    return id || undefined;
+  });
+  const operations = new Set();
+  rows(STK, (r,i,ok,id) => {
+    const prev = str(r[1]).trim(), pid = str(r[2]).trim(), mode = str(r[4]).trim(), oid = str(r[11]).trim();
+    ok(pid && id && oid && !operations.has(oid),'的版本或操作編號有誤');
+    operations.add(oid);
+    ok(prev === (heads.get(pid) || ''),'與上一版接不起來，請還原原本的順序');
+    ok(validTime(r[3]),'的生效時間不正確');
+    ok(['手填','逐檔','封存'].includes(mode) && ['完整','待補'].includes(r[12]),'的計算方式或狀態不正確');
+    ok((r[12] === '待補' && !hasCell(r[8])) || (numericCell(r[8]) && num(r[8]) >= 0),'的台幣市值不正確');
+    if (mode === '手填') {
+      ok(['USD','TWD'].includes(r[6]) && numericCell(r[5]) && numericCell(r[7]) && num(r[7]) > 0 &&
+        Math.abs(r2(num(r[5]) * (r[6] === 'USD' ? num(r[7]) : 1)) - num(r[8])) < 0.005,'的市值和原幣金額不符');
+    } else if (mode === '逐檔') ok(str(r[9]).trim() === id,'的持股編號不符');
+    versions.set(id,{pid,at:r[3],mode,i,twd:num(r[8]),count:0});
+    heads.set(pid,id);
+    return id;
+  });
+  rows(HOLD, (r,i,ok,id) => {
+    const version = versions.get(id), symbol = str(r[2]).trim(), mk = symbol.split(':')[0], sh = str(r[7]).trim();
+    ok(version?.mode === '逐檔' && version.pid === r[1],'找不到對應的股票版本');
+    ok(SYM_RE.test(symbol) && mk === r[3] && symbol.split(':')[1] === str(r[4]) &&
+      r[6] === (mk === 'US' ? 'USD' : 'TWD'),'的股票代號或幣別不符');
+    ok(/^\d+(\.\d+)?$/.test(sh) && Number(sh)>0 && Number.isFinite(Number(sh)) &&
+      decPlaces(sh) <= (mk === 'US' ? 6 : 0),'的股數不正確');
+    ok((!hasCell(r[8]) || numericCell(r[8]) && num(r[8])>=0) &&
+      (!hasCell(r[9]) || numericCell(r[9]) && num(r[9])>0 && (validDay(r[10]) || validTime(r[10]))),'的價格或日期不正確');
+    version.count++;
+    return id + '|' + symbol;
+  });
+  for (const v of versions.values()) if (v.mode === '逐檔' && !v.count && v.twd > 0)
+    failCell(m,STK,v.i,'缺少對應的持股明細');
+  rows(VAL, (r,i,ok,pid) => {
+    const version=versions.get(str(r[2]).trim());
+    ok(version?.mode === '逐檔' && version.pid === pid,'找不到對應的持股版本');
+    ok(validTime(r[1]) && r[1] >= version.at,'的估值時間不正確');
+    ok(['完整','待補'].includes(r[5]) && ((r[5] === '待補' && !hasCell(r[3])) ||
+      numericCell(r[3]) && num(r[3])>=0) && (!hasCell(r[4]) || numericCell(r[4]) && num(r[4])>0),'的估值或匯率不正確');
+    return r[2] + '|' + r[1];
+  });
+  rows(SADJ, (r,i,ok,id) => {
+    const fix = r[2] === '更正';
+    ok(versions.has(str(r[1]).trim()) && (fix || ['拆分','交割'].includes(r[2])) && ['有效','更正'].includes(r[8]),'的異動或版本不完整');
+    ok(validDay(r[3]) && numericCell(r[6]) && (fix ? num(r[6])===0 : r[2]==='拆分' ? num(r[6])<0 : num(r[6])!==0),'的日期或金額不正確');
+    if (fix) { ok(moves.has(r[7]) && !pairs.has(r[7]),'找不到要更正的異動'); pairs.add(r[7]); }
+    else moves.set(id,{r,i});
+    return id;
+  });
+  for (const [id,{r,i}] of moves) if (r[8] === '有效' && !pairs.has(id) && accounts.get(str(r[4]).trim()) !== r[5])
+    failCell(m,SADJ,i,'的帳戶或幣別與「預算」不符');
+}
+async function ledgerDigests(m) {
+  return Promise.all(GUARDED.map(async t => {
+    const cols = t === ACC ? [0,2,5,6] : t === TX ? [0,1,2,3,5,6,7,10,11,12,14] : null;
+    const rows = m[t].filter(r => rowPresent(r) && (t !== TX || hasCell(r[0]))).map(r =>
+      JSON.stringify((cols || HEAD[t].map((_,i)=>i)).map(c => str(r[c]))));
+    if (t !== STK) rows.sort();
+    return rows.length + '-' + await sha(rows.join('\n'));
+  }));
+}
+async function verifyLedger(m, rev) {
+  validateLedger(m);
+  if (!rev.value.startsWith('g1.')) { m.firstGuard = true; return; }
+  const old = rev.value.split('.').slice(2), current = await ledgerDigests(m);
+  for (let j=0; j<GUARDED.length; j++) if (old[j] !== current[j]) {
+    const tab = nm(m.id, GUARDED[j]);
+    const delta = parseInt(old[j],10) - parseInt(current[j],10);
+    const msg = delta > 0 ? '少了 ' + delta + ' 筆資料' : '與上次同步的資料不同';
+    throw atTab(m.id,GUARDED[j],ledgerGuard(tab, '「' + tab + '」' + msg + '，請先還原變更。', 'changed'));
+  }
+}
 const REV_ID = 1784625093, REV_KEY = 'maneki.ledger.revision';
 async function ledgerRevision(token, id) {
-  const fields = 'developerMetadata(metadataId,metadataKey,metadataValue,visibility),sheets(properties(title,sheetId,gridProperties(rowCount)))';
+  const fields = 'developerMetadata(metadataId,metadataKey,metadataValue,visibility),sheets(properties(title,sheetId,gridProperties(rowCount,columnCount)),' + PROTECTION_FIELDS + ')';
   const meta = await g(token, SHEETS + id + '?fields=' + fields);
+  await checkBoundTabs(token,id,meta.sheets);
   const old = (meta.developerMetadata || []).find(x => x.metadataId === REV_ID);
   if (old && (old.metadataKey !== REV_KEY || old.visibility !== 'PROJECT' || !old.metadataValue))
     throw new AppError('revision_conflict', 409, '這份記帳表的版本識別碼已被使用，尚未寫入');
@@ -316,11 +512,13 @@ async function saveRevision(token, m) {
   const rev = m.revision, key = { metadataId: REV_ID, metadataKey: REV_KEY, visibility: 'PROJECT' };
   const requests = [];
   if (rev.value) requests.push({ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { ...key, metadataValue: rev.value } } } });
-  requests.push({ createDeveloperMetadata: { developerMetadata: { ...key, metadataValue: randTok(18), location: { spreadsheet: true } } } });
+  validateLedger(m);
+  const metadataValue = ['g1',randTok(18),...await ledgerDigests(m)].join('.');
+  requests.push({ createDeveloperMetadata: { developerMetadata: { ...key, metadataValue, location: { spreadsheet: true } } } });
   const tab = t => {
     const sh = rev.sheets.get(nm(m.id, t));
     if (!sh) throw new AppError('busy', 409, '找不到記帳分頁，請檢查記帳表');
-    if (STOCK_TABS.includes(t) && sh.sheetId !== SHEETID.get(m.id)?.[t]) throw stockTabError(t);
+    if (sh.sheetId !== SHEETID.get(m.id)?.[t]) throw ledgerGuard(nm(m.id,t),'「'+nm(m.id,t)+'」已被替換，請先還原原本的分頁。','id');
     return sh;
   };
   const update = (t, i, rows) => {
@@ -334,7 +532,13 @@ async function saveRevision(token, m) {
   for (const t of m.dirty) {
     const rows = m[t].slice();
     while (rows.length < m[t + '#']) rows.push(Array(WIDTH[t]).fill(''));
-    update(t, 0, rows);
+    // Don't replace unchanged rows or formulas when only one transaction changed.
+    const previous = (m.sig[t] || '').split('\n');
+    let start = -1;
+    for (let j=0; j<=rows.length; j++) {
+      if (j<rows.length && JSON.stringify(rows[j]) !== previous[j]) { if (start<0) start=j; }
+      else if (start>=0) { update(t,start,rows.slice(start,j)); start=-1; }
+    }
   }
   for (const { t, i } of m.cells || []) if (!m.dirty.has(t)) update(t, i, [m[t][i]]);
   for (const t of [HOLD, SADJ, VAL, STK]) {
@@ -348,6 +552,8 @@ async function saveRevision(token, m) {
     if (['google_400','google_409'].includes(e.code) && (await ledgerRevision(token, m.id)).value !== rev.value) return false;
     throw e;
   }
+  m.firstGuard = false;
+  m.revision.value = metadataValue;
   m.appended = Object.keys(m.appFrom || {}).length > 0;
   for (const t of m.dirty) { m[t + '#'] = m[t].length; m.sig[t] = sigOf(m[t]); }
   m.cells = []; m.appFrom = {}; m.dirty.clear();
@@ -380,20 +586,26 @@ async function save(token, m) {
 // 新增的列先放進 m（同一批後面的操作看得到），寫入時只把 appFrom 之後的列往下附加
 const addRow = (m, t, row) => { m.appFrom = m.appFrom || {}; if (m.appFrom[t] === undefined) m.appFrom[t] = m[t].length; m[t].push(row); };
 const setRow = (m, t, i) => { if (m.appFrom && m.appFrom[t] !== undefined && i >= m.appFrom[t]) return; (m.cells = m.cells || []).push({ t, i }); };
-const pendingWrites = m => !!(m.dirty.size || Object.keys(m.appFrom || {}).length || (m.cells || []).length);
+const pendingWrites = m => !!(m.firstGuard || m.dirty.size || Object.keys(m.appFrom || {}).length || (m.cells || []).length);
 /** 讀 → 套用 → 確認沒被別人改過 → 寫。別台裝置剛好同時寫，就重讀重套；連續 3 次都撞到，就先不寫，讓 App 留著稍後再送 */
 async function withSheet(token, id, apply, only, guard = false) {
   for (let k = 0; k < 3; k++) {
+    const rev = guard ? await ledgerRevision(token, id) : null;
     const m = await load(token, id, only);
+    if (rev) {
+      m.revision = rev;
+      try { await verifyLedger(m,rev); }
+      catch (e) {
+        // An App write may land between the metadata and value reads.
+        if (e.code === 'ledger_guard' && (await ledgerRevision(token,id)).value !== rev.value) continue;
+        throw e;
+      }
+    }
     const res = await apply(m);
     listTx(m);   // 沒有 id 的列先補上 id，一起比對、一起寫
     if (!pendingWrites(m)) return { m, res };
-    // 先取得寫入版本，再確認所有計算依據。即使兩次讀取間有別台寫入，仍會重試。
-    // 補寫估值也要核對實體分頁，避免在分頁改名後依過期 ID 寫入別的頁面。
-    if (guard) {
-      m.revision = await ledgerRevision(token, id);
-      if ((m.applied || []).some(x => /^stock/.test(x.op))) m.watch = new Set([TX, ACC, ...STOCK_TABS, ...(m.watch || [])]);
-    }
+    // 再讀關鍵欄位，防止初次建立核對基準或重算估值時誤採中途變更。
+    if (guard) m.watch = new Set([...GUARDED,...(m.watch || [])]);
     if (!(await changedSince(token, m))) return { m, res };
   }
   throw new AppError('busy', 409, '另一台裝置正在同步，等一下會自動再送');
@@ -1287,7 +1499,16 @@ function doOp(m, op) {
 /** 這批操作寫完後，表上應該是什麼樣子：id → 金額（或「已刪除」） */
 /** 股票：寫完重讀。同一個基準被兩台同時用了，只有先寫進去的那份有效；這次的被排在後面就告訴 App 是衝突（它保留草稿） */
 async function stockVerify(token, m) {
-  const tabs = [ACC, ...STOCK_TABS], got = await readTabs(token, m.id, tabs);
+  const tabs = GUARDED, got = await readTabs(token, m.id, tabs);
+  // Never replace the device's good snapshot with a partially edited readback.
+  try { await verifyLedger({ ...m, ...got }, m.revision); }
+  catch (e) {
+    if (e.code !== 'ledger_guard') throw e;
+    const newer = await ledgerRevision(token, m.id);
+    if (newer.value === m.revision.value || !newer.value.startsWith('g1.')) throw e;
+    await verifyLedger({ ...m, ...got }, newer);
+    m.revision = newer;
+  }
   for (const t of tabs) { m[t] = got[t]; m[t + '#'] = got[t].length; m.sig[t] = sigOf(got[t]); }
   const st = listStock(m), okIds = new Set(st.v.map(v => v.id));
   for (const op of m.applied || []) if (op.op === 'stockSave' && op._ok && op._new && op.v && !okIds.has(str(op.v.id))) {
@@ -1868,14 +2089,14 @@ async function api(env, body, origin, ctx) {
     const keep = u.sheet; u.tabs = 0; await ensureTabs(token, id, u, env);
     // 全部讀取成功才切換；讀失敗就還是連著原本的表
     let m;
-    try { ({ m } = await withSheet(token, id, () => {})); await save(token, m); }
+    try { ({ m } = await commit(token, id, () => {})); }
     catch (e) { u.sheet = keep; u.tabs = 0; await putJ(env, 'u:' + u.sub, u); throw e; }
     u.sheet = id; await putJ(env, 'u:' + u.sub, u);
     const snap = snapshot(m, u);
     return { ...snap, quotes: await quoteMeta(env).catch(() => null), sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
   }
   if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
-  await ensureTabs(token, u.sheet, u, env);
+  if (a !== 'stockValue') await ensureTabs(token, u.sheet, u, env);
   // 逐檔試算：和儲存用同一套規則（價格、手動價、匯率），App 的預覽直接用這個結果
   if (a === 'stockValue') {
     const hs = (Array.isArray(body.holdings) ? body.holdings : []).slice(0, 300), t = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(str(body.at)) && str(body.at) <= new Date(Date.now() + 6e5).toISOString() ? str(body.at) : new Date().toISOString();
@@ -1988,7 +2209,7 @@ async function api(env, body, origin, ctx) {
       if (live.length) await pxWatch(env, ctxq, live.flatMap(v => (st0.h[v.id] || []).map(x => str(x.id).toUpperCase())));
       const vr = await stockBackfill(ctxq, m, usd);
       if (vr.length) m = (await commit(token, u.sheet, m2 => { m2.applied = []; doOp(m2, { op: 'valUpsert', rows: vr }); })).m;
-    } catch (e) { console.log('backfill', e && e.message); }
+    } catch (e) { if (['ledger_guard','bad_format'].includes(e.code)) throw e; console.log('backfill', e && e.message); }
     for (const [id, set] of Object.entries(delMark)) { u.pausedDel = u.pausedDel || {}; u.pausedDel[id] = [...new Set([...(u.pausedDel[id] || []), ...set])]; uDirty = true; }
     if (uDirty) await putJ(env, 'u:' + u.sub, u);
     for (const [id, tops] of Object.entries(live)) {
@@ -2038,8 +2259,8 @@ async function quick(env, qt, body) {
   ALIAS.set(u.sheet, aliasOf(u, u.sheet)); if (u.sheetIdsBy && u.sheetIdsBy[u.sheet]) SHEETID.set(u.sheet, u.sheetIdsBy[u.sheet]);
   await ensureTabs(token, u.sheet, u, env);
   // App 剛好同時在同步時，重新讀再記，不會互相蓋掉
-  // 捷徑自動記帳只讀記帳需要的分頁，不讀股票（估值歷史會越來越長）
-  const { res } = await commit(token, u.sheet, m => quickAdd(m, body, u), Object.keys(HEAD).filter(t => !STOCK_TABS.includes(t)));
+  // 捷徑也須通過與 App 相同的完整性檢查。
+  const { res } = await commit(token, u.sheet, m => quickAdd(m, body, u));
   // 通知裡有交易序號：記下來，下一則同金額的通知用它判斷是不是同一筆
   if (res && res.ref && res.id) { const cur = await getJ(env, 'u:' + u.sub); if (cur) { const q = cur.qrefs || {}; q[res.id] = res.ref; const ks = Object.keys(q); for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete q[k]; cur.qrefs = q; await putJ(env, 'u:' + u.sub, cur); } }
   if (res) { delete res.id; delete res.ref; }
@@ -2072,7 +2293,7 @@ export default {
       if (qm) return reply(await quick(env, qm[1], body));
       return reply({ ok: false, error: 'not_found' }, 404);
     } catch (e) {
-      if (e instanceof AppError) return reply({ ok: false, error: e.code, message: e.message !== e.code ? e.message : undefined }, e.status);
+      if (e instanceof AppError) return reply({ ok: false, error: e.code, message: e.message !== e.code ? e.message : undefined, sheetTab:e.sheetTab, sheetGid:e.sheetGid, reason:e.reason }, e.status);
       console.log('error', e && e.stack || e);
       return reply({ ok: false, error: 'server', message: '伺服器出錯了，稍後再試' }, 500);
     }

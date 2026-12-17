@@ -20,7 +20,7 @@ async function fixture(){
  const kv=new Map(),set=(k,v)=>kv.set(k,JSON.stringify(v)),get=k=>JSON.parse(kv.get(k)||'null');
  const LEDGER={get:async k=>kv.get(k)??null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)};
  const books={},hook={},requests=[],metadata={};
- const ids={};
+ const ids={},protections={};
  function sheetId(id,title,book){return ids[id]?.[title]??Object.keys(book).indexOf(title)}
  function coords(range){const m=/^'([^']+)'!([A-Z])(\d+):([A-Z])(\d*)$/.exec(range);assert(m,'unmocked range '+range);return [m[1],m[2].charCodeAt(0)-65,+m[3]-1,m[4].charCodeAt(0)-64,+m[5]||undefined]}
  function read(b,range){
@@ -36,11 +36,17 @@ async function fixture(){
   const [,id,suffix]=m,book=books[id];assert(book,'unmocked book');
   const evt={id,suffix,book,body,ranges:u.searchParams.getAll('ranges')};requests.push(evt);
   const skip=await hook.before?.(evt);if(skip)return skip;
-  if(!suffix)return json({developerMetadata:metadata[id]||[],sheets:Object.keys(book).map(title=>({properties:{title,sheetId:sheetId(id,title,book),gridProperties:{columnCount:26}}}))});
+  if(!suffix)return json({developerMetadata:metadata[id]||[],sheets:Object.keys(book).map(title=>({properties:{title,sheetId:sheetId(id,title,book),gridProperties:{columnCount:26}},protectedRanges:(protections[id]||[]).filter(p=>p.range.sheetId===sheetId(id,title,book))}))});
   if(suffix===':batchUpdate'){
    const next=structuredClone(book),rev=structuredClone(metadata[id]||[]);
-   const nextIds={...ids[id]};
+   const nextIds={...ids[id]},prot=structuredClone(protections[id]||[]);
    for(const r of body.requests) {
+    if(r.addProtectedRange){
+      const p=r.addProtectedRange.protectedRange;
+      if(prot.some(x=>p.protectedRangeId===x.protectedRangeId))return json({error:'duplicate protection id'},400);
+      assert.equal(p.warningOnly,true);assert(!p.editors);
+      prot.push(p);continue;
+    }
     if(r.addSheet){
       const {title:t,sheetId:sid}=r.addSheet.properties;assert(!next[t]);
       if(sid!==undefined){assert(!Object.keys(next).some(k=>(nextIds[k]??Object.keys(next).indexOf(k))===sid));nextIds[t]=sid}
@@ -63,7 +69,7 @@ async function fixture(){
     if(a.start)rows.forEach((x,i)=>{const index=a.start.rowIndex+i;const row=next[sheet][index]??=[];row.splice(a.start.columnIndex,x.length,...x)});
     else next[sheet].push(...rows);
    }
-   Object.assign(book,next);metadata[id]=rev;ids[id]=nextIds;
+   Object.assign(book,next);metadata[id]=rev;ids[id]=nextIds;protections[id]=prot;
    const after=await hook.after?.(evt);return after||json({});
   }
   if(suffix.startsWith('/values/'))return json({values:read(book,suffix.slice(8))});
@@ -81,7 +87,7 @@ async function fixture(){
  const api=(action,data={})=>w.api({LEDGER},structuredClone({action,session:'local',...data}),'https://local.invalid',{});
  const batch=(...ops)=>api('batch',{sheet:BOOK,ops,supportsTxReview:true}),list=()=>api('list',{sheet:BOOK});
  const putPrice=(mk,d,q)=>{set('px:d:'+mk+':'+d,{q});set('px:days:'+mk,[...new Set([...(get('px:days:'+mk)||[]),d])].sort())};
- return {w,ids,Clock,b:books[BOOK],books,user,hook,requests,api,batch,list,now:v=>ms=Date.parse(v),set,get,putPrice};
+ return {w,ids,protections,metadata,Clock,b:books[BOOK],books,user,hook,requests,api,batch,list,now:v=>ms=Date.parse(v),set,get,putPrice};
 }
 
 
@@ -170,10 +176,10 @@ test('no write on mismatched currencies in old offline orders; a legacy unscoped
  assert.equal((await f.batch(old)).rejected[0].code,'adj_currency');
  const g=await fixture();assert.equal((await g.batch(old)).stock.adj.length,1);
 });
-test('v74 fork is preserved and surfaced for manual review',async()=>{
+test('v74 fork is preserved and stops sync for manual review',async()=>{
  const f=await fixture();await f.batch(op('aa',100),op('bb',50,'aa','2026-12-01T11:00:00.000Z'));
  const extra=structuredClone(f.b[V][1]);extra[0]='cc';extra[1]='aa';extra[8]=150;extra[11]='o_cc';f.b[V].push(extra);
- const before=structuredClone(f.b[V]),res=await f.list();assert.match(res.warn,/未採用/);assert.deepEqual(f.b[V],before);
+ const before=structuredClone(f.b[V]);await assert.rejects(f.list(),{code:'ledger_guard',sheetTab:V});assert.deepEqual(f.b[V],before);
 });
 
 test('v72 unmarked account rename moves the current rows and settlements once, not old snapshots',async()=>{
@@ -262,4 +268,164 @@ test('all four custom tab names survive interrupted setup, cached alias damage a
  assert.deepEqual(f.b,damaged);
  f.b[alias]=good;f.ids[BOOK][alias]++;
  await assert.rejects(f.api('use',{id:BOOK}),{code:'bad_format'});assert.deepEqual(f.b[alias],good);
+});
+
+async function guardedBook(){
+ const f=await fixture();f.b[A][1][6]=10000;
+ const spent=expense('lunch','銀行');spent.tx.amt=555;
+ f.putPrice('TW','2026-12-16',{'2330':[2000,2020],'0050':[149,150.35]});
+ const h=hold('bb',2,0,'2026-12-16T10:00:00.000Z','aa','TW:2330');
+ h.v.holdings.push({id:'TW:0050',code:'0050',shares:'1'});
+ await f.batch(spent,buy(),h);await f.list();
+ assert.equal(f.b[H].length,3);
+ assert.equal(f.b[Q].length,2);
+ assert.equal(f.b[V][2][8],4190.35);
+ return f;
+}
+test('v80 warnings on headers and entire stock sheets, no duplicate protections or private data in metadata',async()=>{
+ const f=await guardedBook(),pr=f.protections[BOOK];
+ assert.equal(pr.length,11);
+ for(const [i,t] of Object.keys(f.w.HEAD).entries()){
+  const rules=pr.filter(p=>p.range.sheetId===i);assert.equal(rules.length,1);
+  assert.equal(rules[0].range.endRowIndex,f.w.STOCK_TABS.includes(t)?undefined:1);
+  assert.equal(rules[0].warningOnly,true);
+ }
+ const marker=f.metadata[BOOK][0];
+ assert.equal(marker.visibility,'PROJECT');assert.match(marker.metadataValue,/^g1\./);assert.doesNotMatch(marker.metadataValue,/lunch|銀行|2330/);
+ const before=f.requests.length;await f.list();await f.list();
+ assert.equal(f.requests.slice(before).filter(e=>e.suffix.includes('Update')).length,0);
+ f.protections[BOOK].pop();await f.list();assert.equal(f.protections[BOOK].length,11);
+});
+test('v80 external edits are rejected before writes. Undo and retry the same queued ID exactly once',async()=>{
+ const f=await guardedBook(), good=structuredClone(f.b), marker=f.metadata[BOOK][0].metadataValue;
+ const later=expense('later','銀行');
+ for(const [tab,mutate] of [
+  [S,b=>b[S].pop()],[S,b=>b[S][1][6]=-2000],
+  [H,b=>b[H].pop()],[H,b=>b[H][1][7]='3'],[H,b=>b[H][1][7]='0'],[H,b=>b[H][1][7]='2.5'],
+  [H,b=>b[H].push([...b[H][2]])],[V,b=>b[H].splice(1)],
+  [V,b=>b[V][2][0]=''],[V,b=>b[V][2][3]='abc'],[V,b=>b[V].push(b[V].splice(1,1)[0])],
+  [V,b=>b[V][1][8]=0],[Q,b=>b[Q].pop()],[Q,b=>b[Q][1][1]='not-a-date'],[Q,b=>b[Q][1][3]=50000],
+  [S,b=>b[A][1][0]='不一樣'],[A,b=>b[A][1][6]=9000],[T,b=>b[T].pop()],
+  [T,b=>b[T].push([...b[T][1]])],[T,b=>b[T][1][3]=5555],[T,b=>b[T][1][2]='2026-02-30'],
+  [T,b=>b[T].forEach(r=>{[r[3],r[4]]=[r[4],r[3]]})],
+ ]){
+   Object.assign(f.b,structuredClone(good));mutate(f.b);
+   const damaged=structuredClone(f.b),n=f.requests.length;
+   await assert.rejects(f.batch(later),{code:'ledger_guard',sheetTab:tab,sheetGid:Object.keys(f.w.HEAD).indexOf(tab),status:409});
+   assert.equal(f.requests.slice(n).filter(e=>e.suffix.includes('Update')).length,0);
+   await assert.rejects(f.list(),{code:'ledger_guard'});
+   assert.deepEqual(f.b,damaged);assert.equal(f.metadata[BOOK][0].metadataValue,marker);
+ }
+ Object.assign(f.b,good);await f.batch(later);const last=await f.batch(later);
+ assert.equal(last.tx.filter(t=>t.id==='later').length,1);assert.equal(last.stock.adj.length,1);
+});
+test('v80 normal notes, rates, manual new transactions, app corrections and archived positions remain usable',async()=>{
+ const f=await guardedBook();f.b[T][1][8]='手動備註';f.b[R][1][1]=30;
+ f.b[T].push(['','支出','2026/12/16',60,'餐飲','銀行']);
+ const r=await f.list();assert.equal(r.tx[0].note,'手動備註');assert(r.tx[1].id);assert.equal(r.rates.USD,30);
+ const sell=hold('cc',1,100,'2026-12-16T10:01:00.000Z','bb');sell.v.holdings=[];sell.v.confirmZero=true;
+ sell.adjDel=['aa_a0'];
+ const z=await f.batch(sell);assert.equal(z.stock.adj.length,0);
+ const end=op('dd',0,'cc','2026-12-16T10:02:00.000Z');end.v.mode='archive';
+ await f.batch(end);assert.equal((await f.list()).stock.v.at(-1).mode,'archive');
+});
+test('v80 revision change during read is retried, untrusted data is never accepted by the retry',async()=>{
+ const f=await guardedBook();let injected=0;
+ f.hook.before=async({suffix,ranges})=>{
+   if(!injected&&suffix==='/values:batchGet' && ranges.length===11){injected++;await f.batch(expense('onAnotherPhone','銀行'))}
+ };
+ const fresh=await f.list();assert.equal(fresh.tx.length,2);assert.equal(injected,1);
+ let changed=false;
+ f.hook.before=({suffix,ranges})=>{
+   if(!changed&&suffix==='/values:batchGet'&&ranges.length===6){changed=true;f.b[S].pop()}
+ };
+ await assert.rejects(f.batch(expense('new','銀行')),{code:'ledger_guard',sheetTab:S});
+ assert(changed);assert.equal(f.b[T].length,3);
+});
+test('v80 existing invalid dates in a pre-upgrade book stop the first mutation before the baseline',async()=>{
+ const f=await guardedBook();f.metadata[BOOK][0].metadataValue='oldversion';
+ f.b[Q][1][1]='abc';const before=structuredClone(f.b);
+ await assert.rejects(f.batch(expense('new','銀行')),{code:'ledger_guard',sheetTab:Q});
+ assert.deepEqual(f.b,before);
+});
+
+test('v80 every cached tab detects cleared or reordered headers before accepting a write',async()=>{
+ const f=await fixture();await f.list();
+ const start=f.requests.length;
+ for(const [t,head] of Object.entries(f.w.HEAD)){
+   for(const candidate of [head.slice(0,-1),[head[1],head[0],...head.slice(2)]]){
+     f.b[t][0]=candidate;
+     await assert.rejects(f.batch(expense('new','銀行')),{
+       code:f.w.STOCK_TABS.includes(t)?'bad_format':'ledger_guard',sheetTab:t,status:409
+     });
+     assert.deepEqual(f.b[t][0],candidate);
+   }
+   f.b[t][0]=head.slice();
+ }
+ assert.equal(f.requests.slice(start).filter(e=>e.suffix.includes('Update')).length,0);
+ assert.equal((await f.batch(expense('new','銀行'))).tx.length,1);
+});
+
+test('v80 a replaced sheet with the same headers or a missing sheet cannot reset its binding',async()=>{
+ for(const t of [A,H]){
+   const f=await fixture();await f.list();
+   const initial=f.requests.length;
+   const expected={code:t===H?'bad_format':'ledger_guard',sheetTab:t};
+   f.ids[BOOK][t]=987654;
+   await assert.rejects(f.list(),expected);
+   await assert.rejects(f.api('use',{id:BOOK}),expected);
+   delete f.b[t];
+   await assert.rejects(f.batch(buy()),expected);
+   await assert.rejects(f.api('use',{id:BOOK}),expected);
+   assert(!f.b[t]);
+   assert.equal(f.requests.slice(initial).filter(e=>e.suffix.includes('Update')).length,0);
+ }
+});
+
+test('v80 stock warnings bind to the alias, retaining user protections and their IDs',async()=>{
+ const f=await fixture(),alias=H+'（Maneki Neko）';
+ f.b[H]=[['我的研究'],['既有資料']];
+ const custom=Object.keys(f.b).indexOf(H),other=Object.keys(f.b).indexOf(V);
+ const protectedByUser=[
+  {protectedRangeId:1784625200,range:{sheetId:custom},warningOnly:false,description:'private'},
+  {protectedRangeId:12,range:{sheetId:other},warningOnly:false,description:'locked'},
+  {protectedRangeId:13,range:{sheetId:1,startRowIndex:0,endRowIndex:1},warningOnly:false}
+ ];
+ f.protections[BOOK]=structuredClone(protectedByUser);
+ await f.list();await f.list();
+ const after=f.protections[BOOK];
+ assert.deepEqual(after.slice(0,3),protectedByUser);
+ assert.equal(after.length,12);
+ assert.equal(new Set(after.map(p=>p.protectedRangeId)).size,12);
+ assert.deepEqual(after.filter(p=>p.range.sheetId===custom),[protectedByUser[0]]);
+ assert.deepEqual(f.b[H],[['我的研究'],['既有資料']]);
+ const rule=after.find(p=>p.range.sheetId===f.ids[BOOK][alias]);
+ assert(rule?.warningOnly);assert.equal(rule.range.endRowIndex,undefined);
+ f.b[alias][0][7]='改過的股數';
+ await assert.rejects(f.list(),{code:'bad_format',sheetTab:alias});
+});
+
+test('v80 only extends a recognized old header prefix, never overwrites an internal gap',async()=>{
+ const f=await fixture();
+ for(const [t,n] of [[T,9],[A,6],['分類',4],['固定收支',10],[R,2]])f.b[t][0].length=n;
+ const prev=structuredClone(f.b[A].slice(1));
+ await f.list();
+ for(const [t,row] of Object.entries(f.w.HEAD))assert.deepEqual(f.b[t][0],row);
+ assert.deepEqual(f.b[A].slice(1),prev);
+ const g=await fixture();g.b[A][0][1]='';
+ const old=structuredClone(g.b);
+ await assert.rejects(g.list(),{code:'ledger_guard',sheetTab:A});
+ assert.deepEqual(g.b,old);assert(!g.requests.some(e=>e.suffix.includes('Update')));
+});
+
+test('v80 concurrent protection repair resolves an already-installed range without duplication',async()=>{
+ const f=await fixture();await f.list();
+ f.protections[BOOK].pop();
+ let injected=false;
+ f.hook.before=({body})=>{
+   const warning=body.requests?.find(q=>q.addProtectedRange)?.addProtectedRange.protectedRange;
+   if(warning&&!injected){injected=true;f.protections[BOOK].push(structuredClone(warning))}
+ };
+ await f.list();await f.list();
+ assert(injected);assert.equal(f.protections[BOOK].length,11);
 });
