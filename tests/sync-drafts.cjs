@@ -4,7 +4,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+// Install controlled balance and account fixtures inside the page's block scope.
+function simulateFX(){
+  server=fromServer({...server,rates:{}},server);rebuild();renderBal();drawTrends();
+  const stale=[$('nw').textContent,$('nwFx').textContent,$('nwCap').textContent,netWorthAt().net];
+  server.rateHistory={};rebuild();renderBal();drawTrends();
+  const missing=[$('nw').textContent,$('nwFx').textContent,$('nwChart').innerHTML,$('balBody').textContent];
+  accounts.find(a=>a.name==='美元').opening=-500;
+  return {stale,missing,liability:netWorthAt().incomplete}
+}
+function simulateHints(){
+  const card={name:'卡',group:'信用卡',opening:-1200,currency:'TWD',stmtDay:1};accounts.push(card);
+  const hints=[billLine('卡',billInfo('卡',-1200)),loanHint('銀行',1,'現金')];
+  ACC.push(['信用卡',['卡']]);editAcc='卡';drawAccList();
+  hints.push($('accList').textContent,document.querySelector('[data-sb="卡"] input').value);
+  return hints
+}
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace('let txRetry=null;',
+  `let txRetry=null;window.txConflicts=()=>txConflicts();window.simulateFX=${simulateFX};window.simulateHints=${simulateHints};`);
 const origin = 'http://localhost:38531';
 const cfg = {g:1, token:'test', quick:'test', email:'test@example.invalid', sheet:'A'};
 const db = {ok:true, tx:[], accounts:[
@@ -18,7 +35,7 @@ async function test() {
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try {
     const ctx=await browser.newContext({serviceWorkers:'block',timezoneId:'Asia/Taipei',viewport:{width:390,height:844}});
-    const requests=[],errors=[];
+    const requests=[],errors=[];let rejectTx=false;
     await ctx.route('**/*',async r=>{
       const u=new URL(r.request().url());
       if(u.origin!==origin)return r.abort();
@@ -29,8 +46,8 @@ async function test() {
       if(action==='batch'){
         requests.push({ops,sheet});
         const rename=ops.some(o=>o.op==='accountRename');
-        const rejected=ops.map(o=>({oid:o.oid,code:rename?(o.op==='accountRename'?'account_conflict':'rename_blocked'):'stock_conflict'}));
-        return r.fulfill({json:{...db,rejected,done:rejected.filter(o=>o.code!=='rename_blocked').map(o=>o.oid)}});
+        const rejected=ops.filter(o=>!o.tx?.id.startsWith('retry')||rejectTx).map(o=>({oid:o.oid,code:rejectTx?'tx_account_changed':rename?(o.op==='accountRename'?'account_conflict':'rename_blocked'):'stock_conflict'}));
+        return r.fulfill({json:{...db,rejected,done:ops.filter(o=>!rejected.some(r=>r.oid===o.oid&&r.code==='rename_blocked')).map(o=>o.oid)}});
       }
       return r.fulfill({json:db});
     });
@@ -82,8 +99,35 @@ async function test() {
     });
     assert.deepEqual(await second.evaluate(()=>[pending().length,readyPending().length]),[1,0]);
     assert.equal(requests.length,3);
+    rejectTx=true;
+    await second.evaluate(async()=>{
+      addOps([{op:'upsert',tx:{id:'retry1',date:'2026-12-11',kind:'xfer',amt:450,cur:'TWD',acc:'舊帳戶',to:'美元',toAmt:14.87,cat:'轉帳'}}]);
+      await sync();
+    });
+    assert.equal(requests.at(-1).ops[0].tx.toCur,'USD');
+    assert.equal(await second.evaluate(()=>txConflicts().length),1);
+    await change('B');assert.equal(await second.evaluate(()=>txConflicts().length),0);
+    await change('A');await second.evaluate(()=>reviewTxConflict());
+    assert.equal(await second.inputValue('#fFrom'),'');
+    assert.equal(await second.inputValue('#fTo'),'');
+    assert.equal(await second.inputValue('#fAmt'),'450');
+    await second.click('#cancel');assert.equal(await second.evaluate(()=>txConflicts().length),1);
+    rejectTx=false;
+    await second.evaluate(()=>reviewTxConflict());
+    await second.selectOption('#fFrom','銀行');await second.selectOption('#fTo','美元');await second.click('#save');
+    await second.evaluate(()=>sync());
+    assert.equal(requests.at(-1).ops[0].tx.id,'retry1');
+    assert.equal(requests.at(-1).ops[0].tx.acc,'銀行');
+    assert.equal(requests.at(-1).ops[0].tx.toAmt,14.87);
+    assert.equal(await second.evaluate(()=>txConflicts().length),0);
+    const fx=await second.evaluate(()=>simulateFX());
+    assert.match(fx.stale[0],/^約 /);assert.match(fx.stale[1],/美元沿用/);assert.match(fx.stale[2],/美元沿用/);assert.equal(fx.stale[3],135000);
+    assert.equal(fx.missing[0],'待補匯率');assert.match(fx.missing[1],/待補美元匯率/);assert.equal(fx.missing[2],'');assert.match(fx.missing[3],/待補匯率/);assert.equal(fx.liability,true);
+    const hints=await second.evaluate(()=>simulateHints());
+    assert.match(hints[0],/設定繳款日才會提醒/);assert.match(hints[1],/下次自動記帳日.*本月不會自動補記/);
+    assert.match(hints[2],/欠款填負數，溢繳填正數/);assert.equal(hints[3],'-1200');
     assert.deepEqual(errors,[]);
-    console.log('OK balances, FX, split, two-tab routing, three conflict drafts, rename hold');
+    console.log('OK FX missing, dated FX fallback, chart, loans, credit sign, transaction retry, balances, split, two-tab routing, three conflict drafts, rename hold');
   } finally {await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

@@ -26,7 +26,7 @@ const mockFetch=async url=>{
   const data=net(url);
   return {ok:true,json:async()=>data};
 };
-const w=vm.runInNewContext(js+'\n({runQuotes,pxCtx,pxStore,pxWatch,valueHold,stockBackfill,stockSave,doOp,listStock,stockQuotes,stockSearch,evAt,HEAD,VAL,STK,HOLD,ACC,VERSION,fetchFx})',{Date:Clock,fetch:mockFetch});
+const w=vm.runInNewContext(js+'\n({runQuotes,pxCtx,pxStore,pxWatch,valueHold,stockBackfill,stockSave,doOp,listStock,stockQuotes,stockSearch,evAt,HEAD,VAL,STK,HOLD,ACC,VERSION,fetchFx,fetchTw,seedOfficial,expectedQuote,marketFetch})',{Date:Clock,fetch:mockFetch,URL,AbortSignal});
 
 let day=b;
 const ui=vm.runInNewContext(
@@ -87,7 +87,7 @@ async function main(){
     const before=result(m).twd;
     await w.pxStore(e,'TW',b,{2330:[110,120]},'mock');
     const changes=await sync(e,m);
-    report('12 Late TWSE + TPEx, values before/after, updates and rows',[before,result(m).twd,changes,m[w.VAL].length],[150,170,2,2]);
+    report('12 Late TWSE + TPEx, values before/after, updates and rows including initial price date',[before,result(m).twd,changes,m[w.VAL].length],[150,170,2,3]);
     report('12 Unchanged prices do not duplicate',await sync(e,m),0);
   }
   {
@@ -358,7 +358,7 @@ async function main(){
     await tick('16:30');const t3=calls.length;fx='33';c=123;await tick('16:45');const t4=calls.length;
     report('12 Market lag and CBC correction polling at 13:45 14:00 16:15 16:30 16:45 Taipei',[t0,t1,t2,t3,t4,e.read('fx:hist')[0][1]],[0,2,2,3,4,33]);
     await tick('17:00');
-    report('12 TWSE same-day correction after a successful initial retrieval is not polled',e.read('px:d:TW:'+b).q['2330'][1],123);
+    report('12 TWSE same-day correction after a successful initial retrieval is polled at the next hour',e.read('px:d:TW:'+b).q['2330'][1],123);
     net=undefined;
   }
   {
@@ -443,6 +443,59 @@ async function main(){
       ops.push((await w.valueHold(ctx,batch,when,when,0)).twd);
     }
     report('13 Four offline updates of four fresh holdings, same four KV dates, pre-save worker totals',ops,[400,800,1200,1600]);
+  }
+  {
+    now=t;const e=env(),m=sheet();
+    e.quote('TW',a,{2330:[90,100]});e.quote('TWO',b,{6488:[40,50]});
+    await version(e,m,'v1',t,[tw,two]);await sync(e,m);
+    const first=w.listStock(m).val[0];
+    assert.match(first.q,/^報價 TW=2026-12-15 TWO=2026-12-16；沿用舊價 2330/);
+    const latest=await w.stockQuotes(e,[tw.id,two.id]);
+    report('Oldest quote dates per market, single stale symbol despite no newer local TW cache',
+      [latest.meta.expected.TW,latest.quotes[tw.id].stale,latest.quotes[two.id].stale,latest.quotes[tw.id].expires],
+      [b,true,false,'2026-12-16T06:00:00.000Z']);
+    await w.pxStore(e,'TW',b,{2330:[99,100]},'mock');
+    await sync(e,m);
+    const next=w.listStock(m).val[0];
+    report('Same price, new date repairs the status without a duplicate or a value change',
+      [next.twd,next.q.includes('TW='+b),next.q.includes('沿用舊價'),m[w.VAL].length],[150,true,false,1]);
+    const ver=await w.valueHold(w.pxCtx(e),[tw,two],t,t,0);
+    report('Per-symbol price metadata reaches the stock preview',
+      [ver.items[tw.id].d,ver.items[tw.id].stale,ver.items[two.id].expires],[b,false,'2026-12-17T06:00:00.000Z']);
+  }
+  {
+    const e=env();e.quote('TWO',a,{6488:[10,50]});
+    net=url=>[{Date:'1151216',SecuritiesCompanyCode:'6488',CompanyName:'B',Open:'45',Close:'55'}];
+    calls=[];await w.seedOfficial(e,{action:'stockQuotes',ids:[two.id]});
+    await w.seedOfficial(e,{action:'stockQuotes',ids:[two.id]});
+    report('Stale TPEx cache can recover on demand without waiting for a future cron',
+      [calls.length,calls[0].endsWith('/tpex_mainboard_quotes'),(await w.stockQuotes(e,[two.id])).quotes[two.id].p],[1,true,55]);
+    const source=net;let tries=0;
+    net=url=>{if (!tries++) throw Object.assign(new Error('mock timeout'),{name:'TimeoutError'});return source(url)};
+    const retried=await w.fetchTw(e,'TWO');
+    report('One bounded retry for a public read timeout',[tries,retried.ok],[2,true]);
+    net=source;
+    const damaged=env();damaged.write('px:d:TWO:'+b,{q:e.read('px:d:TWO:'+b).q});
+    await w.fetchTw(damaged,'TWO');
+    report('Same payload repairs an interrupted day index',damaged.read('px:days:TWO'),[b]);
+    net=()=>[{Date:'1151216',SecuritiesCompanyCode:'6488',Open:'-',Close:'-'}];
+    const empty=await w.fetchTw(e,'TWO');
+    report('An empty close feed cannot replace an existing market file',[empty.ok,e.read('px:d:TWO:'+b).q[6488][1]],[false,55]);
+    net=()=>[{Date:'1151299',SecuritiesCompanyCode:'6488',Open:'12',Close:'13'}];
+    report('Reject malformed trading dates',(await w.fetchTw(e,'TWO')).ok,false);
+    await assert.rejects(w.marketFetch('http://test.invalid/api'),/HTTPS/);
+  }
+  {
+    const e=env(),get=e.LEDGER.get;
+    e.LEDGER.get=async key=>{if(key.startsWith('px:meta:TW:'))throw Error('TW outage');return get(key)};
+    net=url=>url.includes('tpex')?[{Date:'1151216',SecuritiesCompanyCode:'6488',Open:'45',Close:'50'}]:[{Date:'20261216',NTD_USD:'32'}];
+    const log=await w.runQuotes(e,Clock.now());
+    report('A failed TW index read cannot stop TPEx or FX',
+      [log.find(r=>r.mk==='TW').ok,log.find(r=>r.mk==='TWO').d,log.find(r=>r.mk==='FX').d],[false,b,b]);
+    const history=Array.from({length:900},(_,i)=>({Date:new Date(Clock.now()-864e5*i).toISOString().slice(0,10),NTD_USD:'32'}));
+    net=()=>history;await w.fetchFx(e);const before=e.puts.length;const repeat=await w.fetchFx(e);
+    report('CBC history trims old days without repeated writes',[repeat.d,repeat.same,e.read('fx:hist').length,e.puts.length-before],[b,true,800,0]);
+    net=undefined;
   }
   console.log('Totals',tally);
   assert.equal(tally.BUG,0,'Quote regression');

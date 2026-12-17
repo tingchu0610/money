@@ -20,6 +20,8 @@ async function fixture(){
  const kv=new Map(),set=(k,v)=>kv.set(k,JSON.stringify(v)),get=k=>JSON.parse(kv.get(k)||'null');
  const LEDGER={get:async k=>kv.get(k)??null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)};
  const books={},hook={},requests=[],metadata={};
+ const ids={};
+ function sheetId(id,title,book){return ids[id]?.[title]??Object.keys(book).indexOf(title)}
  function coords(range){const m=/^'([^']+)'!([A-Z])(\d+):([A-Z])(\d*)$/.exec(range);assert(m,'unmocked range '+range);return [m[1],m[2].charCodeAt(0)-65,+m[3]-1,m[4].charCodeAt(0)-64,+m[5]||undefined]}
  function read(b,range){
   const [s,c,r,end,last]=coords(range);if(!b[s])throw Error('missing tab '+s);
@@ -34,11 +36,16 @@ async function fixture(){
   const [,id,suffix]=m,book=books[id];assert(book,'unmocked book');
   const evt={id,suffix,book,body,ranges:u.searchParams.getAll('ranges')};requests.push(evt);
   const skip=await hook.before?.(evt);if(skip)return skip;
-  if(!suffix)return json({developerMetadata:metadata[id]||[],sheets:Object.keys(book).map((title,sheetId)=>({properties:{title,sheetId,gridProperties:{columnCount:26}}}))});
+  if(!suffix)return json({developerMetadata:metadata[id]||[],sheets:Object.keys(book).map(title=>({properties:{title,sheetId:sheetId(id,title,book),gridProperties:{columnCount:26}}}))});
   if(suffix===':batchUpdate'){
    const next=structuredClone(book),rev=structuredClone(metadata[id]||[]);
+   const nextIds={...ids[id]};
    for(const r of body.requests) {
-    if(r.addSheet){const t=r.addSheet.properties.title;assert(!next[t]);next[t]=[];continue}
+    if(r.addSheet){
+      const {title:t,sheetId:sid}=r.addSheet.properties;assert(!next[t]);
+      if(sid!==undefined){assert(!Object.keys(next).some(k=>(nextIds[k]??Object.keys(next).indexOf(k))===sid));nextIds[t]=sid}
+      next[t]=[];continue;
+    }
     if(r.deleteDeveloperMetadata){
       const look=r.deleteDeveloperMetadata.dataFilter.developerMetadataLookup;
       const i=rev.findIndex(v=>Object.keys(look).every(k=>v[k]===look[k]));
@@ -50,12 +57,13 @@ async function fixture(){
       if(rev.some(x=>x.metadataId===key.metadataId))return json({error:'duplicate metadata id'},400);
       rev.push(key);continue;
     }
-    const a=r.appendCells||r.updateCells;assert(a,'unexpected mock request');const sheet=Object.keys(next)[a.start?.sheetId??a.sheetId];assert(next[sheet]);
+    const a=r.appendCells||r.updateCells;assert(a,'unexpected mock request');
+    const sheet=Object.keys(next).find((n,i)=>(nextIds[n]??i)===(a.start?.sheetId??a.sheetId));assert(next[sheet]);
     const rows=a.rows.map(row=>row.values.map(c=>c.userEnteredValue?.numberValue??c.userEnteredValue?.stringValue??''));
     if(a.start)rows.forEach((x,i)=>{const index=a.start.rowIndex+i;const row=next[sheet][index]??=[];row.splice(a.start.columnIndex,x.length,...x)});
     else next[sheet].push(...rows);
    }
-   Object.assign(book,next);metadata[id]=rev;
+   Object.assign(book,next);metadata[id]=rev;ids[id]=nextIds;
    const after=await hook.after?.(evt);return after||json({});
   }
   if(suffix.startsWith('/values/'))return json({values:read(book,suffix.slice(8))});
@@ -71,9 +79,9 @@ async function fixture(){
  const user={sub:'owner',email:'owner@example.invalid',sheet:BOOK,tabs:7,tabsFor:BOOK,trips:[]};
  set('u:owner',user);kv.set('s:'+await w.sha('local'),'owner');w.TOKENS.set('owner',{t:'mock',exp:Clock.now()+9999999999});
  const api=(action,data={})=>w.api({LEDGER},structuredClone({action,session:'local',...data}),'https://local.invalid',{});
- const batch=(...ops)=>api('batch',{sheet:BOOK,ops}),list=()=>api('list',{sheet:BOOK});
+ const batch=(...ops)=>api('batch',{sheet:BOOK,ops,supportsTxReview:true}),list=()=>api('list',{sheet:BOOK});
  const putPrice=(mk,d,q)=>{set('px:d:'+mk+':'+d,{q});set('px:days:'+mk,[...new Set([...(get('px:days:'+mk)||[]),d])].sort())};
- return {w,Clock,b:books[BOOK],books,user,hook,requests,api,batch,list,now:v=>ms=Date.parse(v),set,get,putPrice};
+ return {w,ids,Clock,b:books[BOOK],books,user,hook,requests,api,batch,list,now:v=>ms=Date.parse(v),set,get,putPrice};
 }
 
 
@@ -166,4 +174,92 @@ test('v74 fork is preserved and surfaced for manual review',async()=>{
  const f=await fixture();await f.batch(op('aa',100),op('bb',50,'aa','2026-12-01T11:00:00.000Z'));
  const extra=structuredClone(f.b[V][1]);extra[0]='cc';extra[1]='aa';extra[8]=150;extra[11]='o_cc';f.b[V].push(extra);
  const before=structuredClone(f.b[V]),res=await f.list();assert.match(res.warn,/未採用/);assert.deepEqual(f.b[V],before);
+});
+
+test('v72 unmarked account rename moves the current rows and settlements once, not old snapshots',async()=>{
+ const f=await fixture();f.b[A][1][6]=10000;
+ const old=expense('entry','新銀行');
+ const changed=expense('entry','銀行');changed.tx.amt=555;
+ await f.batch(changed,buy());
+ const pending=[{op:'account',oid:'r0',name:'新銀行',group:'銀行帳戶',currency:'TWD',opening:10000},old,
+  {op:'accountOrder',oid:'r1',names:['新銀行','券商']},{op:'accountDelete',oid:'r2',name:'銀行'}];
+ const saved=await f.batch(...pending);
+ assert.deepEqual(saved.accounts.map(a=>[a.name,a.opening]),[['新銀行',10000],['券商',0]]);
+ assert.deepEqual(saved.tx.map(x=>[x.acc,x.amt]),[['新銀行',555]]);
+ assert.deepEqual(saved.stock.adj.map(x=>[x.acc,x.amt]),[['新銀行',-3000]]);
+ assert.deepEqual(saved.done,pending.map(x=>x.oid));
+ const stable=structuredClone(f.b);
+ await assert.rejects(f.batch(...pending),{code:'account_conflict'});assert.deepEqual(f.b,stable);
+});
+
+const transfer=(id,toCur='TWD')=>({oid:id,op:'upsert',tx:{id,kind:'xfer',date:'2026-12-16',amt:320,cur:'TWD',acc:'銀行',to:'券商',toCur,...(toCur==='USD'?{toAmt:10}:{})}});
+test('retry after a concurrent account rename or currency change rejects only the delayed transaction',async()=>{
+ for(const [item,change] of [
+   [expense('out','銀行'),fx],[expense('out','銀行'),rename()],
+   [transfer('from'),rename()],[transfer('to'),rename('券商','他行')],
+   [transfer('from'),fx],[transfer('to'),{...fx,name:'券商'}]
+ ]){
+   const f=await fixture();const [res]=await race(f,[item],[change]);
+   assert.deepEqual(res.rejected.map(x=>[x.oid,x.code]),[[item.oid,'tx_account_changed']]);
+   assert.deepEqual(res.done,[item.oid]);assert.equal(res.tx.length,0);assert.equal(f.b[T].length,1);
+ }
+ const g=await fixture();
+ const mixed=await g.batch(expense('ok','銀行'),expense('bad','不存在'));
+ assert.deepEqual(mixed.tx.map(x=>x.id),['ok']);assert.deepEqual(mixed.rejected.map(x=>x.oid),['bad']);
+});
+test('v72-v78 cannot silently drop a rejected transaction or write half the batch',async()=>{
+ const f=await fixture();
+ await f.batch(fx);
+ await assert.rejects(f.api('batch',{sheet:BOOK,ops:[expense('ok','券商'),expense('late','銀行')]}),{code:'tx_account_changed',status:409});
+ assert.equal(f.b[T].length,1);
+ const current=await f.batch(expense('ok','券商'),expense('late','銀行'));
+ assert.deepEqual(current.tx.map(x=>x.id),['ok']);assert.deepEqual(current.rejected.map(x=>x.oid),['late']);
+});
+
+test('legacy and v79 transfers validate destination currency and preserve correct transfer amounts',async()=>{
+ const f=await fixture(), tw=transfer('tw');delete tw.tx.toCur;
+ const old=await f.batch(tw);assert.equal(old.tx[0].amt,320);assert.equal(old.rejected.length,0);
+ const g=await fixture();await g.batch({...fx,name:'券商'});
+ const usd=transfer('us','USD'), unknown=transfer('old','USD');delete unknown.tx.toCur;
+ const mixed=await g.batch(usd,unknown,transfer('tw'),{op:'upsert',oid:'same',tx:{...tw.tx,id:'same',to:'銀行'}});
+ assert.deepEqual(mixed.tx.map(x=>[x.id,x.toAmt]),[['us',10]]);
+ assert.deepEqual(mixed.rejected.map(x=>x.oid),['old','tw','same']);
+ const h=await fixture();
+ const reviewed=await h.batch({op:'upsert',oid:'q',tx:{...expense('q','').tx,review:true}});
+ assert.equal(reviewed.tx[0].review,true);assert.equal(reviewed.tx[0].acc,'');
+});
+
+test('v72 migration retries a lost addSheet response or failed seed without duplicate tabs',async()=>{
+ for(const problem of ['seed','response']){
+   const f=await fixture();for(const t of f.w.STOCK_TABS)delete f.b[t];
+   f.set('u:owner',{...f.user,tabs:6});const before=structuredClone(f.b);
+   let failed=false;
+   f.hook[problem==='seed'?'before':'after']=({body,suffix})=>{
+     if(!failed&&(problem==='seed'?suffix==='/values:batchUpdate':body.requests?.some(r=>r.addSheet))){
+       failed=true;return json({message:'interrupted'},503)
+     }
+   };
+   await assert.rejects(f.list(),{code:'google_503'});assert.equal(failed,true);
+   await f.list();await f.list();
+   for(const [tab,rows] of Object.entries(before))assert.deepEqual(f.b[tab],rows);
+   assert.deepEqual(Object.keys(f.b).filter(t=>!(t in before)),f.w.STOCK_TABS);
+   for(const t of f.w.STOCK_TABS)assert.deepEqual(f.b[t],[f.w.HEAD[t]]);
+   assert.equal((await f.batch(buy())).stock.adj.length,1);
+ }
+});
+test('all four custom tab names survive interrupted setup, cached alias damage and sheet ID replacement',async()=>{
+ const f=await fixture();
+ for(const t of f.w.STOCK_TABS)f.b[t]=[[],[],[],[...Array(14).fill(''),'private']];
+ const before=structuredClone(f.b);
+ f.hook.before=({suffix})=>{if(suffix==='/values:batchUpdate'){delete f.hook.before;return json({},503)}};
+ await assert.rejects(f.list(),{code:'google_503'});await f.list();await f.batch(buy());
+ for(const t of f.w.STOCK_TABS)assert.deepEqual(f.b[t],before[t]);
+ const alias=V+'（Maneki Neko）';assert.equal(Object.keys(f.b).length,Object.keys(before).length+4);
+ const good=structuredClone(f.b[alias]); f.b[alias]=[['user sheet'],['private']];
+ const damaged=structuredClone(f.b);
+ await assert.rejects(f.batch(op('bb',55,'aa')),{code:'bad_format'});
+ await assert.rejects(f.api('use',{id:BOOK}),{code:'bad_format'});
+ assert.deepEqual(f.b,damaged);
+ f.b[alias]=good;f.ids[BOOK][alias]++;
+ await assert.rejects(f.api('use',{id:BOOK}),{code:'bad_format'});assert.deepEqual(f.b[alias],good);
 });

@@ -4,6 +4,15 @@ const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const app = path.join(__dirname,'..','index.html');
+// Expose only test fixtures inside this intercepted, offline document.
+const html = require('node:fs').readFileSync(app,'utf8').replace('let st=null;',`let st=null;
+  window.caseStock={
+    reprice(){st.sv.rate=31;st.sv.twd=24800;drawStock()},
+    invest(){accounts[0].group='投資・貸款'},
+    addYen(){accounts.push({name:'日圓',currency:'JPY'})},
+    mismatch(){let msg;adjAmtOk('US$20','日圓',s=>msg=s,'交割金額');return msg},
+    quota(){st.meta={...server.quotes,usNotice:'美股免費額度已用完。',usAuthExpired:false};drawStock()}
+  };`);
 const root = 'http://localhost:38851';
 const cfg = {g:1, email:'test@example.invalid', sheet:'local-1', token:'mock', quick:'mock'};
 const current = '2026-12-16T10:00:00.000Z', yesterday = '2026-12-15T15:59:59.999Z';
@@ -25,7 +34,7 @@ async function check(browser,stock,exercise){
   await ctx.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url()),json=o=>route.fulfill({json:o});
     if(u.origin!==root)return route.abort();
-    if(u.pathname==='/')return route.fulfill({path:app});
+    if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
     if(u.pathname==='/config.js')return route.fulfill({contentType:'application/javascript',body:"window.LEDGER_CONFIG={api:location.origin,clientId:'mock'}"});
     if(u.pathname!=='/api')return route.abort();
     const body=req.postDataJSON(),past=body.at&&body.at<=yesterday;
@@ -97,9 +106,45 @@ async function check(browser,stock,exercise){
       const v=saved.find(o=>o.op==='stockSave').v;
       assert.equal(v.fx,30);assert.equal(v.twd,24000);assert.ok(v.fxAt);assert.equal(v.holdings[0].mp,undefined)
     });
-    Object.assign(meta,{usOn:false,usSource:'',usCanLink:true});
+    const manual={v:[{...base,id:'m',mode:'manual',amt:1000,cur:'USD',rate:32,twd:32000,at:yesterday}],h:{},adj:[],val:[],head:{main:'m'}};
+    await check(b,manual,async(p,saved)=>{
+      await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
+      assert.match(await p.innerText('#stFx'),/32 台幣.*沿用原盤點匯率/);
+      await p.click('#stSave');await p.waitForTimeout(350);
+      assert.equal(saved[0].v.rate,'32');assert.equal(saved[0].v.twd,32000);
+    });
+    await check(b,manual,async(p,saved)=>{
+      await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-add="US:AAPL"]');
+      await p.fill('[data-sh]','4');
+      await p.waitForFunction(()=>document.getElementById('stPrev').textContent==='$214,000');
+      await p.click('#stSave');
+      assert.match(await p.innerText('#stSwitch'),/24,000/);
+      await p.evaluate(()=>caseStock.reprice());
+      await p.click('#stSave');assert.match(await p.innerText('#stSwitch'),/24,800/);
+      assert.equal(saved.length,0);await p.click('#stSave');await p.waitForTimeout(350);
+      assert.equal(saved[0].v.twd,24800);
+    });
     await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
-      await p.click('[data-sm=hold]');await p.click('[data-us=start]');
+      await p.evaluate(()=>caseStock.invest());
+      await p.fill('#stAmt','60000');await p.click('[data-ov="1"]');
+      assert.match(await p.innerText('#stPrev2'),/加入前 \$190,000 → 加入後 \$190,000 · 淨資產不變/);
+      assert.equal(await p.evaluate(()=>stockQuoteCaption({val:{q:'報價 TW=2026-12-15；2330=100收12-15'}},{expected:{TW:'2026-12-16'}})),'沿用 12/15 收盤價，稍後自動重試');
+      const quote=await p.evaluate(()=>stockQuoteCaption({val:{q:'報價 US=2026-12-15；AAPL=200收12-15'}},{expected:{US:'2026-12-15'}}));
+      assert.equal(quote,'依 12/15 收盤價估算');
+      await p.evaluate(()=>caseStock.addYen());
+      assert.match(await p.evaluate(()=>caseStock.mismatch()),/請填日圓金額/);
+    });
+    Object.assign(meta,{usCanLink:true,usAuthExpired:true,usNotice:'美股授權失效，請重新連結。'});
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
+      await p.click('[data-sm=hold]');
+      assert.match(await p.innerText('#usLink'),/重新連結/);
+      assert.doesNotMatch(await p.innerText('#usLink'),/已連結/);
+      await p.evaluate(()=>caseStock.quota());
+      assert.doesNotMatch(await p.innerText('#usLink'),/重新連結/);
+    });
+    Object.assign(meta,{usOn:false,usSource:'',usCanLink:true,usAuthExpired:false,usNotice:''});
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
+      await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-us=start]');
       const auth=p.locator('#usLink a');
       assert.equal(await auth.getAttribute('href'),'https://tgmcharts.com/connect?code=ABCD-EFGH');
       await p.clock.fastForward(5200);await p.locator('#usLink summary').waitFor();
@@ -107,6 +152,6 @@ async function check(browser,stock,exercise){
       await p.click('#usLink summary');await p.click('[data-us=remove]');
       await p.locator('[data-us=start]').waitFor();
     });
-    console.log('PASS stock date, unsaved shares, separate current preview, USD lookup, attribution and FX snapshot, private link and disconnect')
+    console.log('PASS historical manual FX, changed quote confirmation, first split, expired key, stale close dates, stock date, unsaved shares, separate current preview, USD lookup, attribution and FX snapshot, private link and disconnect')
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

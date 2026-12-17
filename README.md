@@ -57,9 +57,9 @@ iPhone / 瀏覽器（PWA）
 - 股票版本、明細和異動會一起新增。更正會保留原始記錄。帳本更新使用 Google Sheets 的專案層級開發人員中繼資料，在同一次 `batchUpdate` 檢查與更新版本。不同裝置同時儲存時，已失效的股票版本會回報 `stock_conflict` 並保留草稿。
 - 每次同步會補估值歷史，包含版本起點、最近 3 天、缺值及更正。每次最多讀 60 份補價日檔、回寫 400 列。沒有完整行情時會保留先前的完整估值。手動價從盤點時點生效。美元優先用當時 10 天內的央行匯率，缺少時使用該版本已確認的匯率或當天的帳本匯率。
 - 改帳戶「目前餘額」：有紀錄的帳戶記一筆今天的「餘額調整」收入或支出（過去不動）；沒有紀錄的新帳戶直接設起始金額。生效時間用交易所當地的開盤、收盤時間（美股含夏令時間、提早收盤）。
-- 上市使用 TWSE `STOCK_DAY_ALL`，上櫃使用 TPEx `tpex_mainboard_daily_close_quotes`，美元匯率使用中央銀行 `FTDOpenData_Day`。可用 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL` 指定來源。首次搜尋或查價時，缺少的資料會先嘗試載入。
+- 上市使用 TWSE `STOCK_DAY_ALL`，上櫃使用 TPEx `tpex_mainboard_quotes`，美元匯率使用中央銀行 `FTDOpenData_Day`。可用 `TWSE_URL`、`TPEX_URL`、`CBC_FX_URL` 指定來源。首次搜尋或查價時，缺少的資料會先嘗試載入。
 
-### v78 測試與啟用
+### v79 測試與啟用
 
 1. 部署 `worker/worker.js` 到測試 Worker，綁定獨立 KV `LEDGER`。沿用既有 Google OAuth 設定方式，填入 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（Secret）、`ENC_KEY`（32 bytes base64，Secret）、`APP_ORIGIN` 和 `REDIRECT_URI`。測試站的 `config.js` 要指向同一台測試 Worker。用空白測試帳本，避免新舊 Worker 同時寫入同一帳本。完整流程見 `publish.html`。
 2. 保留每月備份排程，另加行情排程 `*/15 * * * *`。台股及匯率不用金鑰。只填總市值不會查價，逐檔才會自動更新。
@@ -68,6 +68,13 @@ iPhone / 瀏覽器（PWA）
 5. 要停用 App 授權，在「已連結美股收盤價」選「中斷連結」，也可到 [TGMCharts 撤銷金鑰](https://tgmcharts.com/developers/keys)。若使用 Worker Secret，請從 Worker 移除。切換使用者或移除指定信箱前先中斷舊連結。
 
 依 [TGMCharts 方案](https://tgmcharts.com/developers/docs/authentication-and-limits) 與 [使用條款第 19 條](https://tgmcharts.com/terms)，2026-12-17 免費額度為每帳號每日 500 單位，可作個人或內部用途。**公開版請保留私人行情限制**。如需對其他使用者顯示，須先確認授權。原有 Massive 日檔及搜尋保留為獨立選項，僅在有適用授權時設定 `MASSIVE_KEY` 與選用的 `MASSIVE_BASE`。
+
+### v79 同步與估值驗收
+
+- 保留舊版裝置的未傳紀錄。遇到帳戶消失或幣別已改的情形，請核對「待確認」草稿中的收付帳戶。舊手機無法處理這類草稿時會保留整批待傳資料。
+- 升級前後比對原有分頁與淨資產。初始化會一併建立股票分頁和標題。已綁定的股票分頁若被替換或更改標題，請先核對試算表。
+- 外幣帳戶缺少匯率時，會提示沿用同帳本上次取得的匯率或暫停合計。逐檔行情只顯示實際報價日期，收盤後若來源未更新，仍會保留前次收盤價。
+- 有完整 Git 歷史時可另執行 `node tests/upgrade-v72.cjs`，用實際 v72 程式產生舊裝置的待傳操作，驗證改名、離線重送、初始化重試和匯率缺失。
 
 ## 本機開發
 

@@ -15,6 +15,8 @@ async function setup() {
     const json=(v,s=200)=>new Response(JSON.stringify(v),{status:s});
     const u=new URL(url);
     assert.equal(u.origin,'https://tgmcharts.com');
+    assert.equal(init.redirect,'manual');
+    assert(init.signal instanceof AbortSignal);
     if(u.pathname.endsWith('/device'))return json({device_code:'private-code',user_code:'ABCD-EFGH',interval:5,expires_in:600});
     if(u.pathname.endsWith('/token')){
       assert.equal(init.body.get('device_code'),'private-code');
@@ -104,4 +106,57 @@ test('13 distinct cold symbols use at most 12 calls at once, then continue from 
   const second=await api('stockQuotes',{ids});
   assert.equal(second.meta.usNotice,'');assert.equal(ticks.length,13);
   assert.equal(Object.values(second.quotes).filter(Boolean).length,13);
+});
+test('revoked grant is reported even when only the pause is cached, no cross-account notices',async()=>{
+  const f=await setup(),{api,env,secret,ticks}=f;env.TGM_KEY=secret;
+  const ids=['US:AAPL'];
+  await api('stockQuotes',{ids});
+  f.next();f.setStatus(401);
+  const j=await api('stockQuotes',{ids});
+  assert.equal(j.meta.usAuthExpired,true);
+  assert.equal(j.quotes[ids[0]].p,150);
+  assert.equal(j.quotes[ids[0]].stale,true);
+  assert.equal(j.quotes[ids[0]].expires,'2026-12-17T22:15:00.000Z');
+  const j2=await api('stockQuotes',{ids:[]});
+  assert.equal(j2.meta.usAuthExpired,true);
+  assert.equal((await api('stockQuotes',{ids},'two')).meta.usAuthExpired,false);
+  assert.equal(ticks.length,2);
+});
+test('third evening attempt fills a late close; later rounds reuse a confirmed date',async()=>{
+  const f=await setup(),{api,env,owner,w,ticks,secret}=f;env.TGM_KEY=secret;
+  const ids=['US:AAPL'];
+  await w.watchUs(w.pxCtx(await w.quoteAccess(env,owner)),'test',ids);
+  const tick=async t=>{f.setTime(t);return w.runQuotes(env,f.now())};
+  await tick('2026-12-17T22:15:00Z');
+  await tick('2026-12-17T23:30:00Z');
+  assert.equal(ticks.length,2);
+  f.setDay('2026-12-17');
+  const log=await tick('2026-12-18T00:45:00Z');
+  assert.equal(log.find(r=>r.mk==='US').d,'2026-12-17');
+  await tick('2026-12-18T02:00:00Z');
+  const result=await api('stockQuotes',{ids});
+  assert.equal(result.quotes[ids[0]].d,'2026-12-17');
+  assert.equal(result.quotes[ids[0]].stale,false);
+  assert.equal(result.meta.expected.US,'2026-12-17');
+  assert.equal(ticks.length,3);
+});
+test('an untrusted redirect is never followed, and last-known prices survive',async()=>{
+  const f=await setup(),{api,env,secret,ticks}=f;env.TGM_KEY=secret;
+  const ids=['US:AAPL'];await api('stockQuotes',{ids});
+  f.next();f.setStatus(302);
+  const j=await api('stockQuotes',{ids});
+  assert.match(j.meta.usNotice,/無法更新/);
+  assert.equal(j.quotes[ids[0]].p,150);assert.equal(ticks.length,2);
+});
+test('clock-driven expiration excludes weekends and handles New York daylight saving',async()=>{
+  const f=await setup(),{api,env,secret}=f;env.TGM_KEY=secret;
+  f.setTime('2026-06-05T22:00:00Z');f.setDay('2026-06-05');
+  const ids=['US:AAPL'], first=await api('stockQuotes',{ids});
+  assert.equal(first.quotes[ids[0]].expires,'2026-06-08T21:15:00.000Z');
+  f.setTime('2026-06-08T21:14:00Z');
+  const early=await api('stockQuotes',{ids});
+  assert.equal(early.quotes[ids[0]].stale,false);assert.equal(early.meta.expected.US,'2026-06-05');
+  f.setTime('2026-06-08T21:15:00Z');
+  const late=await api('stockQuotes',{ids});
+  assert.equal(late.quotes[ids[0]].stale,true);assert.equal(late.meta.expected.US,'2026-06-08');
 });
