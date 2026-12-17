@@ -15,7 +15,7 @@
  * 股價每 15 分鐘檢查一次。備份排程為 0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.12';
+const VERSION = '2026-12-17.13';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -180,7 +180,7 @@ const PROTECTION_FIELDS = 'protectedRanges(protectedRangeId,range,unprotectedRan
 const TAB_FIELDS = 'sheets(properties(title,sheetId,gridProperties(columnCount)),' + PROTECTION_FIELDS + ')';
 
 // 沿用同一次讀取版本的分頁資料。已經有保護的地方不更改權限，也不影響自訂分頁或共享旅行表。
-async function checkBoundTabs(token, id, pages, retry = true) {
+async function checkBoundTabs(token, id, pages, retry = true, readOnly = false) {
   const bound = SHEETID.get(id), requests = [];
   const byName = new Map((pages || []).map(s => [s.properties.title, s]));
   const taken = new Set((pages || []).flatMap(s => (s.protectedRanges || []).map(p => p.protectedRangeId)));
@@ -188,6 +188,7 @@ async function checkBoundTabs(token, id, pages, retry = true) {
     const page = byName.get(nm(id, t)), sid = bound?.[t], stock = STOCK_TABS.includes(t);
     if (sid === undefined || !page || page.properties.sheetId !== sid ||
         page.properties.gridProperties?.columnCount < HEAD[t].length) throw tabError(t, nm(id, t));
+    if (readOnly) continue;
     const covered = (page.protectedRanges || []).some(p => {
       const r = p.range;
       if (!r || r.startRowIndex || r.startColumnIndex) return false;
@@ -354,11 +355,11 @@ async function createSheet(token) {
 }
 
 /** 表頭與資料在同一次讀取中核對，回傳第 2 列起的固定欄寬資料。 */
-async function readTabs(token, id, tabs) {
+async function readTabs(token, id, tabs, render = 'UNFORMATTED_VALUE') {
   const q = tabs.map(t => 'ranges=' + encodeURIComponent(rng(nm(id, t), 'A1', COL(HEAD[t].length)))).join('&');
   let j;
   try {
-    j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
+    j = await g(token, SHEETS + id + '/values:batchGet?' + q + '&valueRenderOption=' + render + '&dateTimeRenderOption=FORMATTED_STRING&majorDimension=ROWS');
   } catch (e) {
     if (e.code !== 'google_400') throw e;
     const t = tabs.find(t => e.message.includes(nm(id, t)));
@@ -495,11 +496,12 @@ function validateLedger(m) {
   for (const [id,{r,i}] of moves) if (r[8] === '有效' && !pairs.has(id) && accounts.get(str(r[4]).trim()) !== r[5])
     failCell(m,SADJ,i,'的帳戶或幣別與「預算」不符');
 }
+const guardColumns = t => t === ACC ? [0,2,5,6] : t === TX ? [0,1,2,3,5,6,7,10,11,12,14] : HEAD[t].map((_,i)=>i);
 async function ledgerDigests(m) {
   return Promise.all(GUARDED.map(async t => {
-    const cols = t === ACC ? [0,2,5,6] : t === TX ? [0,1,2,3,5,6,7,10,11,12,14] : null;
+    const cols = guardColumns(t);
     const rows = m[t].filter(r => rowPresent(r) && (t !== TX || hasCell(r[0]))).map(r =>
-      JSON.stringify((cols || HEAD[t].map((_,i)=>i)).map(c => str(r[c]))));
+      JSON.stringify(cols.map(c => str(r[c]))));
     if (t !== STK) rows.sort();
     return rows.length + '-' + await sha(rows.join('\n'));
   }));
@@ -515,11 +517,152 @@ async function verifyLedger(m, rev) {
     throw atTab(m.id,GUARDED[j],ledgerGuard(tab, '「' + tab + '」' + msg + '，請先還原變更。', 'changed'));
   }
 }
+// The previous values remain on the device with its existing cache. Sign the
+// complete recovery payload, including the note and category of a deleted row.
+// The older g1 digests alone only authenticate the columns used for accounting.
+const noBaseline = () => new AppError('recovery_base',409,'此裝置沒有這一版的核對資料。請用最近同步的裝置查看，或在 Google 試算表的版本記錄還原。');
+const staleReview = () => new AppError('recovery_stale',409,'預覽已過期或試算表有新變更，請重新檢查。');
+const unsafeReview = () => new AppError('recovery_blocked',409,'無法安全比對這些列，請在 Google 試算表的版本記錄核對或還原。');
+const baselineDigest = (u,rev,rows) => sha(JSON.stringify(['ledger-base-v1',u.sub,u.sheet,rev,rows]));
+async function recoverySnapshot(env,m,u) {
+  const snap = snapshot(m,u), rev = m.revision?.value;
+  if (!env.ENC_KEY || m.id !== u.sheet || !rev?.startsWith('g1.')) return snap;
+  const rows = {};
+  for (const t of GUARDED) {
+    const keep = guardColumns(t);
+    rows[t] = m[t].map(r => t === ACC ? r.map((v,c) => keep.includes(c) ? v : '') : r);
+  }
+  // Do not fill browser storage with long histories of market quotes.
+  if (JSON.stringify(rows).length > 1000000) {
+    for (const t of STOCK_TABS) delete rows[t];
+    if (JSON.stringify(rows).length > 1000000) return snap;
+  }
+  const proof = await seal(env, await baselineDigest(u,rev,rows));
+  return { ...snap, guardBase:{rows,proof} };
+}
+
+async function verifiedBaseline(env,u,rev,base,m) {
+  if (!rev.startsWith('g1.') || !base?.rows || typeof base.proof !== 'string' || base.proof.length>256)
+    throw noBaseline();
+  const digest = await baselineDigest(u,rev,base.rows);
+  if (await open(env,base.proof).catch(()=>null) !== digest) throw noBaseline();
+  const prev = { ...m, ...base.rows };
+  if ((await ledgerDigests(prev)).join('.') !== rev.split('.').slice(2).join('.')) throw noBaseline();
+  return prev;
+}
+
+// Match by identity even if the sheet was sorted. Never use row indices supplied
+// by a client for writes. Changed keys and structural edits need version history.
+function reviewIndex(t,table) {
+  const index = new Map();
+  table.forEach((r,i) => {
+    if (!rowPresent(r)) return;
+    const cols = t === HOLD ? [0,2] : t === VAL ? [2,1] : [0];
+    const key = JSON.stringify(cols.map(c=>str(r[c]).trim()));
+    if (cols.some(c=>!hasCell(r[c])) || index.has(key)) throw unsafeReview();
+    index.set(key,{r,i});
+  });
+  return index;
+}
+function ledgerDiff(prev,m) {
+  const rows = [], cells = [], removed = [];
+  let restoreReason = '', acceptReason = '';
+  const show = v => str(v).length>200 ? str(v).slice(0,196)+'…' : str(v);
+  const accounts = new Map(m[ACC].filter(rowPresent).map(r=>[str(r[0]).trim(),str(r[5]).trim()||'TWD']));
+  for (const t of GUARDED) {
+    const old = reviewIndex(t,prev[t]), now = reviewIndex(t,m[t]);
+    if (t === STK && JSON.stringify([...old.keys()]) !== JSON.stringify([...now.keys()])) throw unsafeReview();
+    const cols = guardColumns(t);
+    for (const key of new Set([...old.keys(),...now.keys()])) {
+      const a = old.get(key), b = now.get(key);
+      const kind = !a ? 'add' : !b ? 'remove' : 'edit';
+      const diff = cols.filter(c=>str(a?.r[c]) !== str(b?.r[c]));
+      if (!diff.length) continue;
+      const fields = diff.map(c=>({name:HEAD[t][c],before:show(a?.r[c]),after:show(b?.r[c])}));
+      const source = (b || a).r;
+      const context = show(t===TX ? [source[2],source[5],source[4],(source[10]||'TWD')+' '+source[3]].filter(hasCell).join(' · ') :
+        t===HOLD ? source[2] : t===STK ? source[3] : t===VAL ? source[1] : t===SADJ ? source[3] : source[0]);
+      rows.push({tab:nm(m.id,t),row:(b || a).i+2,kind,fields,context});
+      if (fields.some(x=>x.before===x.after)) throw unsafeReview();
+      if (rows.length>150 || cells.length>500) throw unsafeReview();
+      if (t !== TX && kind !== 'edit') throw unsafeReview();
+      if (t !== TX && (t !== ACC || diff.some(c=>c!==6)))
+        acceptReason = '帳戶設定和股票版本請在 App 裡調整。';
+      if (kind === 'remove') removed.push(a.r);
+      if (kind === 'add') restoreReason = '為避免誤刪新增的交易，請到試算表的版本記錄核對。';
+      if (kind === 'edit') for (const c of diff) cells.push({t,i:b.i,c,v:a.r[c]});
+      if (t === TX && b) {
+        const r = b.r, from = str(r[5]), to = str(r[6]), xfer = KIND_FROM[str(r[1])] === 'xfer';
+        const cur = str(r[10]).trim()||'TWD';
+        if ((!accounts.has(from) && !(truthy(r[13]) && !from && !xfer)) ||
+            (accounts.has(from) && accounts.get(from)!==cur) ||
+            (xfer && (!accounts.has(to) || to===from || (accounts.get(to)!==cur && num(r[12])<=0))))
+          acceptReason = '交易的帳戶或幣別不符，請先修正試算表。';
+        if ((hasCell(r[11]) && num(r[11])<=0) || num(r[7])<0 || num(r[14])<0 || num(r[14])>100)
+          acceptReason = '匯率、手續費或分攤比例不正確。';
+      }
+    }
+  }
+  if (!rows.length) throw staleReview();
+  if (removed.length && rows.some(row=>row.kind==='add')) throw unsafeReview();
+  try { validateLedger(m); } catch(e) {
+    if (e.code !== 'ledger_guard') throw e;
+    acceptReason = e.message;
+  }
+  return {rows,cells,removed,acceptReason,restoreReason};
+}
+async function recoveryState(token,id,rev,m,base,session) {
+  const formulas = await readTabs(token,id,GUARDED,'FORMULA');
+  const hash = await sha(JSON.stringify(['ledger-review-v1',session,id,rev,base.proof,GUARDED.map(t=>m[t]),formulas]));
+  return {hash,formulas};
+}
+async function reviewLedger(env,u,body) {
+  const id = u.sheet, token = await accessToken(env,u), base = body.guardBase;
+  const revision = await ledgerRevision(token,id,true), rev = revision.value;
+  const m = await load(token,id);
+  const prev = await verifiedBaseline(env,u,rev,base,m);
+  const {rows,cells,removed,acceptReason,restoreReason} = ledgerDiff(prev,m);
+  const {hash,formulas} = await recoveryState(token,id,rev,m,base,body.session);
+  const formula = cells.some(({t,i,c})=>str(formulas[t][i]?.[c]).startsWith('=')) ||
+    rows.some(r=>r.kind==='add' && formulas[TX][r.row-2]?.some(v=>str(v).startsWith('=')));
+  const reason = formula ? '變更的儲存格含公式，請在試算表中核對或還原。' : acceptReason || restoreReason;
+  const canAccept = !formula && !acceptReason, canRestore = !formula && !restoreReason;
+  if (body.action === 'ledgerPreview') {
+    const preview = await seal(env,hash+'|'+(Date.now()+5*60*1000));
+    return {ok:true,rows,preview,canAccept,canRestore,reason};
+  }
+  const restore = body.action === 'ledgerRestore';
+  if (!(restore ? canRestore : canAccept)) throw new AppError('recovery_blocked',409,reason);
+  const stamp = typeof body.preview === 'string' && body.preview.length<256 ?
+    await open(env,body.preview).catch(()=>null) : null;
+  const [expected,until] = (stamp || '').split('|');
+  if (expected !== hash || !(Number(until)>Date.now())) throw staleReview();
+  const backup = await recoveryCopy(token,id);
+  if (!backup?.id || backup.id===id) throw new AppError('recovery_backup',502,'備份沒有完成，尚未變更帳本。');
+  // A Drive copy may take seconds. Check again after copying, before issuing
+  // the single atomic metadata+cell update. Do not retry a stale preview.
+  const current = await userBySession(env,body.session);
+  if (current.sheet!==id || current.sub!==u.sub || Date.now()>=Number(until)) throw staleReview();
+  const fresh = await load(token,id);
+  if ((await recoveryState(token,id,rev,fresh,base,body.session)).hash!==hash ||
+      (await ledgerRevision(token,id,true)).value!==rev) throw staleReview();
+  const next = {...fresh,revision,recovery:null};
+  if (restore) {
+    for (const {t,i,c,v} of cells) next[t][i][c] = v;
+    next[TX].push(...removed);
+    next.recovery = {cells,removed};
+    await verifyLedger(next,revision);
+  }
+  if (!await saveRevision(token,next)) throw staleReview();
+  await verifyLedger(await load(token,id),revision);
+  return {ok:true,backupId:backup.id};
+}
+
 const REV_ID = 1784625093, REV_KEY = 'maneki.ledger.revision';
-async function ledgerRevision(token, id) {
+async function ledgerRevision(token, id, readOnly = false) {
   const fields = 'developerMetadata(metadataId,metadataKey,metadataValue,visibility),sheets(properties(title,sheetId,gridProperties(rowCount,columnCount)),' + PROTECTION_FIELDS + ')';
   const meta = await g(token, SHEETS + id + '?fields=' + fields);
-  await checkBoundTabs(token,id,meta.sheets);
+  await checkBoundTabs(token,id,meta.sheets,true,readOnly);
   const old = (meta.developerMetadata || []).find(x => x.metadataId === REV_ID);
   if (old && (old.metadataKey !== REV_KEY || old.visibility !== 'PROJECT' || !old.metadataValue))
     throw new AppError('revision_conflict', 409, '這份記帳表的版本識別碼已被使用，尚未寫入');
@@ -561,6 +704,18 @@ async function saveRevision(token, m) {
     }
   }
   for (const { t, i } of m.cells || []) if (!m.dirty.has(t)) update(t, i, [m[t][i]]);
+  // Only the specific edited cells can be restored. Recovered transactions go
+  // after the last row with data, including any side columns outside our schema.
+  if (m.recovery) {
+    const raw = v => typeof v === 'boolean' ? {userEnteredValue:{boolValue:v}} : cellV(v);
+    for (const {t,i,c,v} of m.recovery.cells) requests.push({updateCells:{
+      start:{sheetId:tab(t).sheetId,rowIndex:i+1,columnIndex:c},
+      rows:[{values:[raw(v)]}],fields:'userEnteredValue'
+    }});
+    if (m.recovery.removed.length) requests.push({appendCells:{
+      sheetId:tab(TX).sheetId,fields:'userEnteredValue',rows:m.recovery.removed.map(r=>({values:r.map(raw)}))
+    }});
+  }
   for (const t of [HOLD, SADJ, VAL, STK]) {
     const i = (m.appFrom || {})[t];
     if (i !== undefined && !m.dirty.has(t) && m[t].length > i)
@@ -1435,6 +1590,33 @@ async function readTW(env, mk, csv, now=Date.now(), background=false) {
     return {src,err};
   }
 }
+// 僅讀取本專案從櫃買中心 OpenAPI 及政府開放資料 CSV 交叉核對的整批快取。
+// 固定位置，不支援前端傳入網址，也不將持股或識別資料送到 GitHub。
+const TPEX_COPY = 'https://raw.githubusercontent.com/tingchu0610/money/market-tpex/tpex.json';
+async function readTpexCopy(expected, minimum, background) {
+  const r=await marketFetch(TPEX_COPY,{headers:{Accept:'application/json'}},background?4500:1800);
+  if (!r.ok || Number(r.headers.get('content-length'))>512000) throw Error('copy_unavailable');
+  const raw=await r.text();
+  if (raw.length>512000) throw Error('copy_size');
+  const data=JSON.parse(raw), q=data?.quotes, count=data?.count;
+  if (data?.v!==1 || data.market!=='TWO' || data.source!=='TPEx' || data.day!==expected ||
+      data.dataset!=='https://data.gov.tw/dataset/11371' || data.license!=='https://data.gov.tw/license' ||
+      !q || typeof q!=='object' || Array.isArray(q) || count!==Object.keys(q).length ||
+      count<Math.max(800,minimum) || count>5000) throw Error('copy_invalid');
+  let traded=0;
+  for (const [id,row] of Object.entries(q)) {
+    if (!/^\d{4}[0-9A-Z]{0,2}$/.test(id) || !Array.isArray(row) || row.length!==3) throw Error('copy_symbol');
+    const [o,c,n]=row;
+    if (!(o===0 && c===0) && !(Number.isFinite(o) && Number.isFinite(c) && o>0 && c>0 && o<1e6 && c<1e6))
+      throw Error('copy_price');
+    if (typeof n!=='string' || !n.trim() || n.length>30 || /[<>\x00-\x1f]/.test(n)) throw Error('copy_name');
+    if (c) traded++;
+  }
+  if (traded<count*.7) throw Error('copy_partial');
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(q)));
+  if (Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==data.digest) throw Error('copy_digest');
+  return {d:expected,q,count,traded,src:'TPEx-cache'};
+}
 async function fetchTw(env, mk, now=Date.now(), background=false) {
   const expected=expectedQuote(mk,now), days=(await getJ(env,'px:days:'+mk))||[], latest=days.at(-1);
   const prior=latest && await getJ(env,'px:d:'+mk+':'+latest);
@@ -1449,6 +1631,14 @@ async function fetchTw(env, mk, now=Date.now(), background=false) {
     if (!issue) break;
   }
   const info={mk,expected,primaryIssue,fallback:!!primaryIssue};
+  // 僅在兩條直連均缺預期日行情時補缺。已完成的官方行情不會被快取回寫。
+  if (mk==='TWO' && (!best || best.d<expected) && (!latest || latest<expected) &&
+      ![primaryIssue,issue].some(reason=>/^HTTP (401|403|429)$/.test(reason))) {
+    try {
+      const copy=await readTpexCopy(expected,minimum,background);
+      if (!(await getJ(env,'px:d:TWO:'+expected))?.q) best=copy;
+    } catch (_) { /* 發佈尚未完成時保留原價及日期，下次再試。 */ }
+  }
   if (!best) return {...info,ok:false,err:issue,fresh:false};
   const {d,q,src,count,traded}=best, fresh=d>=expected;
   const status={...info,src,d,count,traded,ok:fresh,fresh};
@@ -1895,34 +2085,137 @@ function quickAdd(m, p, u) {
     message: (refund ? '已記退款 ' : '已記帳 ') + (cur === 'TWD' ? '$' : cur + ' ') + Math.abs(amt) + (tx.note ? '・' + tx.note : '') + '（' + (acc || '帳戶待選') + '，到 App 確認）' };
 }
 
-/* ---------- 每月備份：在雲端硬碟「Maneki Neko 備份」複製一份，保留 12 份 ---------- */
-async function backupNow(env, u) {
-  const token = await accessToken(env, u);
-  const q = encodeURIComponent("name='Maneki Neko 備份' and mimeType='application/vnd.google-apps.folder' and trashed=false");
-  let folder = ((await g(token, DRIVE + '?q=' + q + '&fields=files(id)')).files || [])[0];
-  if (!folder) folder = await g(token, DRIVE + '?fields=id', { method: 'POST', body: JSON.stringify({ name: 'Maneki Neko 備份', mimeType: 'application/vnd.google-apps.folder' }) });
-  const stamp = today();
-  await g(token, DRIVE + '/' + u.sheet + '/copy?fields=id', { method: 'POST', body: JSON.stringify({ name: 'Maneki Neko 備份 ' + stamp, parents: [folder.id] }) });
-  const list = (await g(token, DRIVE + '?q=' + encodeURIComponent(`'${folder.id}' in parents and trashed=false`) + '&orderBy=createdTime desc&fields=files(id,name)&pageSize=100')).files || [];
-  for (const f of list.filter(f => f.name.startsWith('Maneki Neko 備份')).slice(12)) await g(token, DRIVE + '/' + f.id, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
-  // 備份要幾秒：期間使用者可能改了預算或關掉備份，所以重新讀一次，只更新「上次備份」
-  const cur = await getJ(env, 'u:' + u.sub);
-  if (!cur) return;   // 備份途中使用者刪除了登入資料：不再寫回
-  cur.backup = { on: !!(cur.backup && cur.backup.on), last: stamp };
-  await putJ(env, 'u:' + u.sub, cur);
+/* ---------- Drive copies. Never inherit domain-wide sharing from the ledger. ---------- */
+const COPY_FOLDER = 'Maneki Neko 備份', COPY_FIELDS = 'id,shared,ownedByMe,parents,trashed';
+const privateOwnerCopy = x => !!x?.id && x.ownedByMe === true && x.shared === false && !x.trashed;
+const backupFailure = () => new AppError('backup_failed',502,'無法在 Google 雲端硬碟建立私人備份，請確認權限與剩餘空間。');
+async function privateCopyFolder(token) {
+  const mimeType = 'application/vnd.google-apps.folder';
+  const q = "trashed=false and 'me' in owners and mimeType='" + mimeType + "' and appProperties has { key='manekiFolder' and value='private-v1' }";
+  const found = await g(token, DRIVE + '?q=' + encodeURIComponent(q) + '&fields=files(' + COPY_FIELDS + ')');
+  const existing = (found.files || []).find(privateOwnerCopy);
+  if (existing) return existing;
+  const folder = await g(token, DRIVE + '?ignoreDefaultVisibility=true&fields=' + COPY_FIELDS, {
+    method:'POST', body:JSON.stringify({name:COPY_FOLDER, mimeType, parents:['root'], appProperties:{manekiFolder:'private-v1'}})
+  });
+  if (!privateOwnerCopy(folder)) throw backupFailure();
+  return folder;
 }
-
+// A Drive copy of an existing Workspace file can carry domain visibility.
+// Start empty, verify access before populating and compare formulas before promotion.
+async function privateLedgerCopy(token,id,folder,name,properties) {
+  const parent=await g(token,DRIVE+'/'+folder.id+'?fields='+COPY_FIELDS);
+  if(!privateOwnerCopy(parent)||parent.id!==folder.id) throw backupFailure();
+  const file=await g(token,DRIVE+'?ignoreDefaultVisibility=true&fields='+COPY_FIELDS,{
+    method:'POST',body:JSON.stringify({name:'Maneki Neko 建立中 '+today(),mimeType:'application/vnd.google-apps.spreadsheet',parents:[folder.id]})
+  });
+  if(!file.id||file.id===id||file.id===folder.id||!file.ownedByMe||!file.parents?.includes(folder.id))throw backupFailure();
+  const live=DRIVE+'/'+file.id;
+  // Only the empty file just created by this request may be restricted.
+  if(file.shared===true){
+    const a=await g(token,live+'/permissions?fields=permissions(id,type,role,deleted,permissionDetails(inherited))');
+    const others=(a.permissions||[]).filter(x=>x.role!=='owner'&&!x.deleted);
+    if(others.length!==1||others[0].type!=='domain'||others[0].role!=='reader'||!others[0].id||others[0].permissionDetails?.some(p=>p.inherited))throw backupFailure();
+    await g(token,live+'/permissions/'+encodeURIComponent(others[0].id),{method:'DELETE'});
+  }
+  async function check(){
+    const actual=await g(token,live+'?fields='+COPY_FIELDS);
+    if(!privateOwnerCopy(actual)||actual.id!==file.id||!actual.parents?.includes(folder.id)) throw backupFailure();
+  }
+  await check();
+  const fields='?fields=properties(locale,timeZone),sheets(properties(sheetId,title,index,sheetType,hidden))';
+  const [book,blank]=await Promise.all([id,file.id].map(k=>g(token,SHEETS+k+fields)));
+  const tabs=book.sheets?.map(s=>s.properties).sort((a,b)=>a.index-b.index);
+  if(!tabs?.length||tabs.length>35||tabs.some(p=>p.sheetType!=='GRID')||blank.sheets?.length!==1)throw backupFailure();
+  const vacant=blank.sheets[0].properties.sheetId;
+  const requests=[];
+  const tmp='ManekiNeko_'+randTok(10);
+  for(let i=0;i<tabs.length;i+=3){
+    const results=await Promise.all(tabs.slice(i,i+3).map(t=>g(token,SHEETS+id+'/sheets/'+t.sheetId+':copyTo',{
+      method:'POST',body:JSON.stringify({destinationSpreadsheetId:file.id})
+    })));
+    for (const copy of results) {
+      if(!Number.isInteger(copy.sheetId)||copy.sheetId===vacant)throw backupFailure();
+      requests.push({updateSheetProperties:{properties:{sheetId:copy.sheetId,title:tmp+requests.length},fields:'title'}});
+    }
+  }
+  requests.push({deleteSheet:{sheetId:vacant}});
+  if(book.properties?.locale && book.properties?.timeZone)
+    requests.push({updateSpreadsheetProperties:{properties:{locale:book.properties.locale,timeZone:book.properties.timeZone},fields:'locale,timeZone'}});
+  tabs.forEach((t,i)=>requests.push({updateSheetProperties:{properties:{sheetId:requests[i].updateSheetProperties.properties.sheetId,title:t.title,index:i,hidden:!!t.hidden},fields:'title,index,hidden'}}));
+  await g(token,SHEETS+file.id+':batchUpdate',{method:'POST',body:JSON.stringify({requests})});
+  const q=tabs.map(t=>'ranges='+encodeURIComponent("'"+t.title.replace(/'/g,"''")+"'")).join('&');
+  const compare=async k=>{
+    const r=await g(token,SHEETS+k+'/values:batchGet?valueRenderOption=FORMULA&dateTimeRenderOption=SERIAL_NUMBER&'+q);
+    if(r.valueRanges?.length!==tabs.length)throw backupFailure();
+    return sha(JSON.stringify(r.valueRanges.map(v=>v.values||[])));
+  };
+  const [before,after]=await Promise.all([id,file.id].map(compare));
+  if(before!==after)throw backupFailure();
+  await check();
+  const copy=await g(token,live+'?fields='+COPY_FIELDS,{method:'PATCH',body:JSON.stringify({name,appProperties:properties})});
+  if(!privateOwnerCopy(copy)||copy.id!==file.id||!copy.parents?.includes(folder.id))throw backupFailure();
+  return copy;
+}
+async function recoveryCopy(token,id) {
+  try {
+    const stamp = today()+' '+localHM(TZ,Date.now()).replace(':','時')+'分';
+    return await privateLedgerCopy(token,id,await privateCopyFolder(token),'Maneki Neko 還原點 '+stamp,{manekiCopy:'recovery-v1'});
+  } catch (e) {
+    if (e.code==='reauth') throw e;
+    throw new AppError('recovery_backup',502,'無法建立私人還原點，尚未變更帳本。請確認 Google 雲端硬碟權限與剩餘空間。');
+  }
+}
+// Only rotate this app's own monthly copies for this exact ledger. Never select
+// files by a name prefix. Recovery points and hand-made copies are independent.
+async function backupNow(env,u,stamp=today()) {
+  const token=await accessToken(env,u), folder=await privateCopyFolder(token);
+  const scope=await sha('maneki-monthly-v1:'+u.sub+':'+u.sheet);
+  const q = "'"+folder.id+"' in parents and trashed=false and 'me' in owners and mimeType='application/vnd.google-apps.spreadsheet' and appProperties has { key='manekiMonthly' and value='"+scope+"' }";
+  const list = await g(token, DRIVE+'?q='+encodeURIComponent(q)+'&orderBy=createdTime%20desc&pageSize=100&fields=files('+COPY_FIELDS+',appProperties)');
+  const previous=(list.files||[]).filter(f=>privateOwnerCopy(f)&&f.id!==u.sheet&&f.appProperties?.manekiMonthly===scope&&f.appProperties?.manekiCopy==='monthly-v1'&&f.parents?.includes(folder.id));
+  let copy=previous.find(f=>f.appProperties.stamp?.slice(0,7)===stamp.slice(0,7));
+  if (!copy) copy=await privateLedgerCopy(token,u.sheet,folder,'Maneki Neko 備份 '+stamp,{manekiMonthly:scope,manekiCopy:'monthly-v1',stamp});
+  for(const f of previous.filter(x=>x.id!==copy.id).slice(11)) {
+    // A failed rotation must never invalidate a successful backup.
+    try { await g(token,DRIVE+'/'+f.id+'?fields=id',{method:'PATCH',body:JSON.stringify({trashed:true})}); }
+    catch (_) { console.log('monthly rotation deferred'); }
+  }
+  return copy.appProperties?.stamp||stamp;
+}
+async function updateBackup(env,u,on,session) {
+  let last=u.backup?.last||'';
+  if (on) {
+    try { last=await backupNow(env,u); }
+    catch(e) { if(e.code==='reauth')throw e; throw backupFailure(); }
+  }
+  const key='u:'+u.sub;
+  const cur=session?await userBySession(env,session):await getJ(env,key);
+  if (!cur || cur.sub!==u.sub || cur.sheet!==u.sheet || (!session && !cur.backup?.on)) {
+    if(session) throw new AppError('switched',409,'帳本已切換，請重新確認備份狀態。');
+    return;
+  }
+  cur.backup={on,last};
+  await putJ(env,key,cur);
+  return cur.backup;
+}
 async function runBackups(env) {
-  if (today().slice(8) !== '01') return;
+  const stamp=today();
+  // At 03:00 Taipei on the 1st, retry through the 7th only after missed runs.
+  if (Number(stamp.slice(8))>7) return;
   let cursor;
   do {
-    const page = await env.LEDGER.list({ prefix: 'u:', cursor });
-    for (const k of page.keys) {
-      const u = await getJ(env, k.name);
-      if (u && u.sheet && u.backup && u.backup.on && u.backup.last !== today()) { try { await backupNow(env, u); } catch (e) { console.log('backup failed', u.sub, e.code || e.message); } }
+    const page = await env.LEDGER.list({prefix:'u:',cursor});
+    for(const k of page.keys) {
+      try {
+        const u=await getJ(env,k.name);
+        if (u?.sheet && u.backup?.on && u.backup.last?.slice(0,7)!==stamp.slice(0,7)) {
+          await updateBackup(env,u,true,null);
+        }
+      } catch (e) { console.log('monthly backup failed', e.code==='reauth'?'reauth':'retry'); }
     }
-    cursor = page.list_complete ? null : page.cursor;
-  } while (cursor);
+    cursor=page.list_complete?null:page.cursor;
+  } while(cursor);
 }
 
 /* ---------- 共享旅行：旅伴用自己的 Google 帳號加入，一起記同一份分帳 ----------
@@ -2175,6 +2468,11 @@ async function api(env, body, origin, ctx) {
   const u = await userBySession(env, body.session);
   if (u.sheet) { ALIAS.set(u.sheet, aliasOf(u, u.sheet)); if (u.sheetIdsBy && u.sheetIdsBy[u.sheet]) SHEETID.set(u.sheet, u.sheetIdsBy[u.sheet]); }
   const a = body.action;
+  if (['ledgerPreview','ledgerAccept','ledgerRestore'].includes(a)) {
+    if (!u.sheet || body.sheet !== u.sheet || !u.sheetIdsBy?.[u.sheet] || body.ops !== undefined)
+      throw new AppError('sheet_changed',409,'帳本已切換，請回到原本的記帳表重新檢查。');
+    return reviewLedger(env, u, body);
+  }
   // 舊客戶端只有 body.sheet；新版每筆都在建立時綁定帳號和記帳表。
   // 在選表、初始化或任何寫入之前核對，來源不符時不回 done。
   if (['list', 'batch', 'tripShare', 'tripJoin', 'tripLeave'].includes(a)) {
@@ -2227,7 +2525,7 @@ async function api(env, body, origin, ctx) {
     try { ({ m } = await commit(token, id, () => {})); }
     catch (e) { u.sheet = keep; u.tabs = 0; await putJ(env, 'u:' + u.sub, u); throw e; }
     u.sheet = id; await putJ(env, 'u:' + u.sub, u);
-    const snap = snapshot(m, u);
+    const snap = await recoverySnapshot(env,m,u);
     return { ...snap, quotes: await quoteMeta(env).catch(() => null), sheet: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', quick: await quickUrl(env, u, origin) };
   }
   if (!u.sheet) throw new AppError('no_sheet', 409, '還沒有記帳表');
@@ -2356,7 +2654,7 @@ async function api(env, body, origin, ctx) {
     if (a === 'tripShare') await tripShare(env, u, token, m, body);
     if (a === 'tripJoin') { const t = await tripJoin(env, u, m, body); extra = { joined: t.tag, renamed: t.renamed || '' }; }
     if (a === 'tripLeave') await tripLeave(env, u, m, body);
-    const snap = await withTrips(env, u, snapshot(m, u));
+    const snap = await withTrips(env, u, await recoverySnapshot(env,m,u));
     await save(token, m);
     if (m.warn) extra.warn = m.warn;
     // 這次確實處理完的操作編號：App 只從待傳清單移除這些
@@ -2372,15 +2670,8 @@ async function api(env, body, origin, ctx) {
     return { ok: true, prefs: u.prefs };
   }
   if (a === 'backup') {
-    // 開關先存好馬上回覆；第一次備份（複製整份表要幾秒）在背景做
-    const last = (u.backup && u.backup.last) || '';
-    u.backup = { on: !!body.on, last };
-    await putJ(env, 'u:' + u.sub, u);
-    if (body.on) {
-      const job = backupNow(env, u).catch(e => console.log('backup failed', u.sub, e.code || e.message));
-      if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
-    }
-    return { ok: true, backup: { on: !!body.on, last } };
+    if (typeof body.on!=='boolean' || (body.sheet!==undefined && body.sheet!==u.sheet)) throw new AppError('switched',409,'帳本已切換，請重新確認。');
+    return {ok:true,backup:await updateBackup(env,u,body.on,body.session)};
   }
   throw new AppError('bad_action');
 }

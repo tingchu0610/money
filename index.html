@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v82">
+<meta name="build" content="ledger-v83">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -81,6 +81,18 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
 #ledgerGuard .btn{display:grid;place-items:center;text-decoration:none;flex:1 1 100px;padding:0 6px}
 #ledgerGuard #guardSheet{color:var(--ink)}
 #guardRetry:disabled{opacity:.65;cursor:wait}
+#ledgerGuard #guardPreview,#guardApply{width:100%;margin-top:12px}
+#guardHelp,#guardResult,#guardDiffText,#guardReason,#guardConfirm{margin:10px 0 0}
+#guardResult a{display:inline-block;color:var(--acc);padding:6px 0}
+#guardRows{max-height:40vh;overflow:auto;overscroll-behavior:contain;border-radius:12px;background:var(--card);padding:0 12px;margin-top:8px}
+#guardRows article{padding:10px 0}
+#guardRows article+article{border-top:1px solid var(--line)}
+#guardRows article div{margin-top:4px;white-space:pre-wrap}
+#guardRows span{color:var(--mute);margin-right:8px}
+#guardRows small{display:block;font-size:13px;color:var(--mute);margin-top:2px}
+#guardReview label{display:flex;align-items:center;min-height:44px;gap:8px;font-weight:600}
+#guardReview input{width:18px;height:18px;flex:none;accent-color:var(--acc);margin:0}
+#guardConfirm{font-size:13px}
 @media(max-width:430px){.top{gap:4px}.top h1{gap:12px}.mon button{width:26px}.mon b{font-size:14px;padding:0}.gear{width:40px;height:40px}}
 @media(max-width:375px){.top h1{gap:9px}.top .logo,.top .logo img{width:38px;height:38px}.wm{height:30px}.mon b{font-size:13px}}
 @media(max-width:340px){.mon b{font-size:12px}.top .logo,.top .logo img{width:32px;height:32px}.top h1{gap:7px}.wm{height:26px}.mon button{width:22px}.gear{width:36px;height:36px}}
@@ -97,6 +109,20 @@ if(curTheme==='milk')curTheme='neko';if(!THEMES[curTheme])curTheme='muji';applyT
     <h2 id="guardTitle"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM12 8v4m0 4h.01"/></svg>請檢查試算表，已暫停同步</h2>
     <p id="guardMessage"></p>
     <p id="guardMeta"></p>
+  </div>
+  <p id="guardHelp" hidden><span id="guardNoBase" hidden>這台裝置缺少比對資料，可改用最近同步的裝置。</span>如需還原，請在電腦開啟試算表，選「檔案」→「版本記錄」→「查看版本記錄」。</p>
+  <p id="guardResult" role="status" hidden></p>
+  <button class="btn pri" id="guardPreview" type="button" aria-controls="guardReview" aria-expanded="false" hidden>查看變更</button>
+  <div id="guardReview" hidden>
+    <p id="guardDiffText" role="status"></p>
+    <div id="guardRows" class="num" role="region" tabindex="0" aria-label="試算表變更明細"></div>
+    <p id="guardReason" hidden></p>
+    <div role="radiogroup" aria-label="如何處理這些變更">
+      <label hidden><input name="guardChoice" type="radio" id="guardAccept">以目前試算表為準</label>
+      <label hidden><input name="guardChoice" type="radio" id="guardRestore">還原上次同步的內容</label>
+    </div>
+    <p id="guardConfirm" aria-live="polite"></p>
+    <button class="btn pri" id="guardApply" type="button" disabled>確認變更</button>
   </div>
   <div class="guardActions"><a class="btn" id="guardSheet" target="_blank" rel="noopener noreferrer">查看試算表</a><button class="btn pri" id="guardRetry" type="button">重新檢查</button></div>
 </section>
@@ -775,7 +801,11 @@ const LS={
   set(k,v){
     try{localStorage.setItem('ledger.'+k,JSON.stringify(v))}
     catch(e){
-      if(k==='cache')return;
+      if(k==='cache'){
+        // 空間不足先省略異動比對用的副本，原有帳本快取仍可供離線查看。
+        if(v?.guardBase)try{localStorage.setItem('ledger.cache',JSON.stringify({...v,guardBase:undefined}))}catch(_){}
+        return
+      }
       try{
         // 停寫期間，最後一次核對的帳本無法從雲端補回，不得為了騰出空間清除。
         if(ledgerGuard())throw e;
@@ -844,7 +874,7 @@ function ledgerGuard(){
 function pauseLedger(j){
   const key=bookKey('guard'),tab=String(j.sheetTab||'').trim();
   const message=String(j.message||'欄位有變動，請還原後再重新檢查。');
-  const g={id:newOid(),gid:j.sheetGid,message:tab&&!message.includes(tab)?'「'+tab+'」'+message:message};
+  const g={id:newOid(),gid:j.sheetGid,reason:j.reason,message:tab&&!message.includes(tab)?'「'+tab+'」'+message:message};
   try{localStorage.setItem('ledger.'+key,JSON.stringify(g));guardMemory.delete(key)}
   catch(e){guardMemory.set(key,g)}
   rebuild()
@@ -971,7 +1001,7 @@ function fromServer(j,prev){prev=prev||{};const pend=LS.get('prefPend',null);
   const rateHistory={...(prev.rateHistory||{})};
   for(const [table,at] of [[prev.rates,prev.at],[j.rates,Date.now()]]){
     for(const [cu,r] of Object.entries(table||{}))if(cu!=='TWD'&&r>0&&Number.isFinite(+r)&&at)rateHistory[cu]={r:+r,at}}
-  return {book:bookKey(''),tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},rateHistory,categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(prev.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(prev.members||{}),backup:j.backup||prev.backup||{},trips:Array.isArray(j.trips)?j.trips:[],paused:Array.isArray(j.paused)?j.paused:[],prefs:{...(j.prefs||prev.prefs||{}),...(pend||{})},stock:j.stock&&Array.isArray(j.stock.v)?j.stock:(prev.stock||STOCK0),features:Array.isArray(j.features)?j.features:[],quotes:j.quotes||prev.quotes||null,at:Date.now()}}
+  return {book:bookKey(''),guardBase:cfg?.g?j.guardBase:undefined,tx:j.tx||[],accounts:normAcc(j),rates:j.rates||{TWD:1},rateHistory,categories:Array.isArray(j.categories)?j.categories:null,rules:Array.isArray(j.rules)?j.rules:[],splits:Array.isArray(j.splits)?j.splits:(prev.splits||[]),members:j.members&&typeof j.members==='object'?j.members:(prev.members||{}),backup:j.backup||prev.backup||{},trips:Array.isArray(j.trips)?j.trips:[],paused:Array.isArray(j.paused)?j.paused:[],prefs:{...(j.prefs||prev.prefs||{}),...(pend||{})},stock:j.stock&&Array.isArray(j.stock.v)?j.stock:(prev.stock||STOCK0),features:Array.isArray(j.features)?j.features:[],quotes:j.quotes||prev.quotes||null,at:Date.now()}}
 const pendingIds=()=>new Set(outbox.filter(o=>o.op==='upsert').map(o=>o.tx.id));
 
 const GC=window.LEDGER_CONFIG||{};const gReady=!!(GC.api&&GC.clientId);
@@ -1000,13 +1030,14 @@ function completeCheck(body,j){
 async function api(body,checkId){
   if(cfg&&cfg.g){let r;const tk=cfg.token,origin={...cfg};
     if(!activeBook())throw Object.assign(new Error('其他分頁已切換帳本'),{code:'switched'});
-    const writes=bookActions.has(body.action);
-    if(writes)requireCheck(checkId);
+    const writes=bookActions.has(body.action),review=['ledgerPreview','ledgerAccept','ledgerRestore'].includes(body.action);
+    if(review&&(!checkId||!cfg.sheet||body.sheet!==cfg.sheet))throw new Error('請重新檢查試算表');
+    if(writes||review)requireCheck(checkId);
     try{r=await fetch(GC.api+'/api',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,session:tk})})}catch(e){throw new Error('無法連線')}
     const j=await r.json().catch(()=>({}));
     if(!cfg||cfg.token!==tk||!sameBook(origin)||!activeBook()){const e=new Error('帳號已切換');e.code='switched';throw e}
     // 若另一分頁較早完成或發現了新的異常，這次結果不得覆蓋快取或清掉待傳。
-    if(writes)requireCheck(checkId);
+    if(writes||review)requireCheck(checkId);
     if(!j.ok){
       const e=new Error(j.message||GERR[j.error]||j.error||'HTTP '+r.status);e.code=j.error;
       if(e.code==='login'||e.code==='reauth')needLogin=true;
@@ -1015,6 +1046,7 @@ async function api(body,checkId){
          &&(e.code==='ledger_guard'||e.code==='bad_format'))pauseLedger(j);
       throw e
     }
+    if(review&&!r.ok)throw new Error('未收到確認，請重新檢查試算表');
     if(writes&&checkId&&(!r.ok||!completeCheck(body,j)))throw new Error('未讀到完整帳本，請稍後再試');
     needLogin=false;return j}
   const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,key:cfg.key}),redirect:'follow'});
@@ -1152,20 +1184,137 @@ $('ruleList').addEventListener('click',e=>{const p=e.target.closest('[data-rp]')
 const tripBy=tag=>(server.trips||[]).find(t=>t.tag===tag);
 function routeOp(o){if(o.trip)return o;let t=null;if(o.op==='split')t=tripBy(o.s.tag);else if(o.op==='members')t=tripBy(o.tag);else if(o.op==='splitDelete'){const x=splits.find(x=>x.id===o.id);t=x&&x.trip?{id:x.trip}:null}return t?{...o,trip:t.id}:o}
 function queue(op){addOps([op])}
+// 預覽只留在目前頁面。另一個分頁已恢復同步或改用別本時，舊選擇與回覆立即失效。
+let guardReviewState=null;
+const guardChoices=[$('guardAccept'),$('guardRestore')];
+function ownReview(r){
+  return r===guardReviewState&&!!cfg?.g&&sameBook(r.origin)&&activeBook()&&ledgerGuard()?.id===r.id&&server.guardBase===r.base
+}
+function clearReview(){
+  guardReviewState=null;
+  $('guardReview').hidden=$('guardResult').hidden=true;
+  $('guardRows').replaceChildren();$('guardResult').replaceChildren();$('guardReason').textContent='';
+  for(const c of guardChoices){c.checked=false;c.disabled=false;c.parentElement.hidden=true}
+  $('guardConfirm').textContent='';$('guardApply').disabled=true
+}
+function guardOption(){
+  const r=guardReviewState;
+  if(!r?.data||r.busy||r.done||!ownReview(r))return '';
+  if($('guardAccept').checked&&r.data.canAccept===true)return 'ledgerAccept';
+  if($('guardRestore').checked&&r.data.canRestore===true)return 'ledgerRestore';
+  return ''
+}
+function explainGuardChoice(){
+  const action=guardOption(),restore=action==='ledgerRestore';
+  $('guardApply').disabled=!action;
+  $('guardApply').textContent=action?(restore?'確認還原':'確認採用'):'確認變更';
+  let s='確認前請先核對每一筆。App 會自動備份目前的試算表。';
+  if(action)s='App 會先備份目前的試算表，'+(restore?'再還原上方全部變更。':'再採用上方全部變更。');
+  if(restore&&guardReviewState.data.rows.some(r=>r.kind==='remove'))s+='刪除的紀錄會連同原備註補回表格底部。';
+  $('guardConfirm').textContent=s
+}
+function showGuardChanges(r,j){
+  const kinds={edit:'修改',add:'新增',remove:'刪除'};
+  const valid=x=>typeof x?.tab==='string'&&Number.isSafeInteger(x.row)&&x.row>=2&&
+    ['edit','add','remove'].includes(x.kind)&&Array.isArray(x.fields)&&x.fields.length&&
+    x.fields.every(f=>typeof f?.name==='string'&&typeof f.before==='string'&&typeof f.after==='string');
+  if(!Array.isArray(j.rows)||!j.rows.length||!j.rows.every(valid)||typeof j.preview!=='string'||!j.preview)
+    throw new Error('未取得完整的變更明細，請重新檢查。');
+  $('guardDiffText').textContent='共 '+j.rows.length+' 筆變更 · 上次同步 → 目前試算表';
+  const value=v=>'<bdi>'+esc(v||'（空白）')+'</bdi>';
+  const rowHtml=x=>{
+    const info=x.context?'<small>'+esc(x.context)+'</small>':'';
+    const fields=x.fields.slice().sort((a,b)=>Number(a.name==='id')-Number(b.name==='id'));
+    const changes=fields.map(f=>'<div><span>'+esc(f.name)+'</span>'+(x.kind==='add'?'':value(f.before))+
+      (x.kind==='edit'?' → ':'')+(x.kind==='remove'?'':value(f.after))+'</div>').join('');
+    return '<article><b>'+kinds[x.kind]+' · '+esc(x.tab)+' · '+(x.kind==='remove'?'原':'')+'第 '+x.row+' 列</b>'+info+changes+'</article>'
+  };
+  $('guardRows').innerHTML=j.rows.map(rowHtml).join('');
+  $('guardRows').scrollTop=0;
+  const choices=j.canAccept===true||j.canRestore===true;
+  $('guardReason').textContent=j.reason||(choices?'':'請使用試算表的版本記錄還原。');
+  $('guardReason').hidden=!$('guardReason').textContent;
+  $('guardAccept').parentElement.hidden=j.canAccept!==true;
+  $('guardRestore').parentElement.hidden=j.canRestore!==true;
+  $('guardApply').hidden=$('guardConfirm').hidden=!choices;
+  $('guardReview').hidden=false;r.data=j;explainGuardChoice()
+}
+async function reviewGuard(apply){
+  const g=ledgerGuard(),action=apply?guardOption():'ledgerPreview';
+  if(!action||syncing||syncP||guardReviewState?.busy||guardReviewState?.done||!activeBook()||
+     !['changed','row'].includes(g?.reason)||!cfg?.g||!server.guardBase||server.book!==bookKey(''))return;
+  if(!apply){
+    const fold=!!guardReviewState?.data;
+    clearReview();
+    if(fold){status();return}
+    guardReviewState={origin:{...cfg},base:server.guardBase,id:g.id}
+  }
+  const r=guardReviewState;
+  r.busy=true;
+  if(apply){
+    $('guardApply').disabled=true;$('guardApply').textContent='備份並處理中…';
+    for(const c of guardChoices)c.disabled=true
+  }
+  status();
+  const send=()=>{
+    if(!ownReview(r))return;
+    return api({action,sheet:r.origin.sheet,guardBase:r.base,preview:r.data?.preview},r.id)
+  };
+  try{
+    const j=await inLine(()=>apply&&navigator.locks?navigator.locks.request('maneki-sync',send):send());
+    if(!ownReview(r)||!j)return;
+    r.busy=false;
+    if(!apply)showGuardChanges(r,j);
+    else{
+      if(typeof j.backupId!=='string'||!/^[A-Za-z0-9_-]+$/.test(j.backupId)||j.backupId===r.origin.sheet)
+        throw new Error('尚未確認備份結果。');
+      // 只有使用者按下「重新檢查」且拿到完整帳本與回條，才恢復同步並移除待傳紀錄。
+      r.done=true;r.data=null;
+      $('guardReview').hidden=true;$('guardRows').replaceChildren();
+      const result=$('guardResult'),link=document.createElement('a');
+      result.textContent=(action==='ledgerAccept'?'已採用試算表內容。':'已還原變更。')+'按「重新檢查」即可恢復同步。 ';
+      link.href='https://docs.google.com/spreadsheets/d/'+j.backupId+'/edit';link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent='查看操作前的備份';result.append(link);result.hidden=false;
+      $('guardRetry').disabled=false;$('guardRetry').focus()
+    }
+  }catch(e){
+    if(!ownReview(r))return;
+    clearReview();
+    guardReviewState={...r,data:null,busy:false,help:['recovery_base','recovery_blocked'].includes(e.code)};
+    const msg=e.message||'未收到確認';
+    $('guardResult').textContent=msg+(apply&&!msg.includes('重新檢查')?' 請按「重新檢查」確認結果。':'');
+    $('guardResult').hidden=false
+  }finally{status()}
+}
+for(const c of guardChoices)c.onchange=explainGuardChoice;
+$('guardPreview').onclick=()=>reviewGuard(false);
+$('guardApply').onclick=()=>reviewGuard(true);
 function drawGuard(g,t){
+  if(guardReviewState&&(!g||!ownReview(guardReviewState)||(syncing&&!guardReviewState.done)))clearReview();
+  const r=guardReviewState,busy=syncing||!!r?.busy;
   $('ledgerGuard').hidden=!g;
   $('syncNow').textContent=g?'重新檢查試算表':'立即同步';
-  $('syncNow').disabled=!!g&&syncing;
+  $('syncNow').disabled=!!g&&busy;
   if(!g)return;
-  $('guardMessage').textContent=g.message;
+  const rowsChanged=['changed','row'].includes(g.reason);
+  const canReview=rowsChanged&&server.book===bookKey('')&&!!server.guardBase&&!r?.done;
+  $('guardPreview').hidden=!canReview;$('guardPreview').disabled=busy;
+  $('guardPreview').textContent=r?.data?'收合變更':r?.busy?'正在比對…':'查看變更';
+  $('guardPreview').setAttribute('aria-expanded',String(!!r?.data));
+  $('guardPreview').classList.toggle('pri',!r?.data);
+  $('guardHelp').hidden=!!r?.done||canReview&&!r?.help&&(!r?.data||r.data.canRestore===true);
+  $('guardNoBase').hidden=!rowsChanged||canReview;
+  $('guardMessage').textContent=canReview?g.message.replace('，請先還原變更。','。'):g.message;
+  $('guardMessage').hidden=!!r?.done;
   const waiting=outbox.length?' · '+outbox.length+' 筆待同步，已存手機':' · 新紀錄會先存手機';
   const updated=t?'顯示 '+(t.getMonth()+1)+'/'+t.getDate()+' '+pad(t.getHours())+':'+pad(t.getMinutes())+' 核對的金額':'尚無已核對的金額';
   $('guardMeta').textContent=updated+waiting;
   const fragment=Number.isSafeInteger(g.gid)&&g.gid>=0?'#gid='+g.gid:'';
   $('guardSheet').href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(cfg.sheet)+'/edit'+fragment;
-  $('guardRetry').disabled=syncing;
+  $('guardRetry').disabled=busy;
+  $('guardRetry').classList.toggle('pri',!canReview);
   $('guardRetry').textContent=syncing?'檢查中…':'重新檢查';
-  $('syncInfo').textContent='同步暫停。'+g.message+' '+updated+waiting
+  $('syncInfo').textContent='同步暫停。'+(r?.done?'請重新檢查試算表。':$('guardMessage').textContent)+' '+updated+waiting
 }
 function status(){
   $('oldPending').hidden=!cfg||cfg.g&&!cfg.sheet||!legacyPending().length;
@@ -2508,6 +2657,7 @@ async function gDone(j){LS.set('gNonce',null);toG=false;clearTimeout(pollT);$('g
   const other=otherStash(cfg.email)+otherPending(cfg.email);if(other&&!n&&!back)setTimeout(()=>toast('你另一份記帳表還有 '+other+' 筆待上傳，切回那份就會補傳'),1500);
   connUI();status();if(cfg.sheet){closeSettings();toast('已用 '+cfg.email+' 登入');sync();if(LS.get('join',null))checkJoin()}else openSettings()}
 function closeBookEditors(){
+  clearReview();
   if(!$('scrim').hidden)closeSheetKeep();
   if(st)closeStock();
   for(const id of ['accScrim','catScrim','splitScrim','joinScrim'])$(id).hidden=true;
@@ -2587,11 +2737,19 @@ $('feats').addEventListener('click',async e=>{const b=e.target.closest('[data-ft
   if(k==='review'&&on&&!tx.some(t=>/^q/.test(String(t.id))))toast('自動記帳要在 iPhone「捷徑」設定一次','看設定教學',()=>location.href='shortcuts.html');
   drawFeats();render()});
 $('pName').addEventListener('change',()=>{partner=$('pName').value.trim()||'伴侶';LS.set('partner',partner);render()});
-$('bkSw').onclick=async()=>{const sw=$('bkSw'),on=sw.getAttribute('aria-checked')!=='true';if(sw.dataset.busy)return;sw.dataset.busy=1;
-  sw.setAttribute('aria-checked',on);
-  try{const j=await api({action:'backup',on});server.backup=j.backup;LS.set('cache',server);toast(on?'已開啟每月自動備份，第一份正在背景備份':'已關閉自動備份')}
-  catch(err){sw.setAttribute('aria-checked',!on);toast('設定沒有成功：'+err.message)}
-  delete sw.dataset.busy;drawFeats()};
+$('bkSw').onclick=async()=>{
+  const sw=$('bkSw'),on=sw.getAttribute('aria-checked')!=='true',origin={...cfg};
+  if(sw.dataset.busy)return;
+  sw.dataset.busy='1';sw.disabled=true;sw.setAttribute('aria-busy','true');
+  $('bkLast').textContent=on?'。正在確認私人備份…':'。正在關閉…';
+  try{
+    const j=await api({action:'backup',sheet:origin.sheet,on});
+    if(!sameBook(origin)||!activeBook())return;
+    server.backup=j.backup;LS.set('cache',server);
+    toast(on?(j.backup?.last?'已開啟每月自動備份，已確認本月副本':'已開啟，請稍後查看備份日期'):'已關閉自動備份')
+  }catch(err){if(sameBook(origin))toast('未能確認備份設定，'+err.message)}
+  finally{delete sw.dataset.busy;sw.disabled=false;sw.removeAttribute('aria-busy');drawFeats()}
+};
 
 // app lock — local only: stops someone picking up your phone; the data in your Sheet is not encrypted
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');

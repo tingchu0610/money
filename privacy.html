@@ -37,7 +37,7 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <main>
 <nav class="topbar"><a href="./" id="backApp">‹ 回到 Maneki Neko</a><a href="./" class="x" aria-label="關閉" id="closeApp">✕</a></nav>
 <script>(function(){function go(e){e.preventDefault();var r=document.referrer;if(r&&r.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='./'}document.getElementById('backApp').onclick=go;document.getElementById('closeApp').onclick=go})()</script>
-<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 4 版）</div></div></header>
+<header><img src="icons/icon-192.png" alt=""><div><h1>隱私權政策</h1><div class="note">Privacy Policy · 最後更新 2026-12-17（第 5 版）</div></div></header>
 <p class="lead">「Maneki Neko」是一個記帳 App。你的記帳資料存在<b>你自己的 Google 雲端硬碟</b>裡的一份 Google 試算表，不存在我們的伺服器。</p>
 <h2>我們會用到哪些資料</h2>
 <ul>
@@ -45,7 +45,8 @@ h2{font-size:19px;margin:24px 0 8px}ul{padding-left:20px}li{margin:4px 0}</style
 <li><b>「只能存取這個 App 建立或你選取的檔案」的 Google 雲端硬碟權限（drive.file）</b>：App 只能讀寫它替你建立的記帳表、它建立的備份資料夾，以及你在檔案選擇畫面親手選給它的那份試算表。它看不到你雲端硬碟裡的其他檔案。</li>
 </ul>
 <h2>這些資料怎麼使用</h2>
-<p>只用來在你的記帳表裡讀取、新增、修改你的紀錄，以及（你開啟時）每月在你的雲端硬碟複製一份備份。我們不會把你的資料用在廣告、不會賣給或分享給任何第三方，也不會用來訓練任何模型。</p>
+<p>用來讀寫你的記帳表，以及在你的 Google 雲端硬碟建立備份。啟用每月備份後，每個帳本保留最近 12 份月備份。你確認採用試算表變更或還原資料時，App 會先建立操作前的還原點。還原點另外保存，你可以自行從雲端硬碟刪除。我們不會把你的資料用在廣告、不會賣給或分享給任何第三方，也不會用來訓練任何模型。</p>
+<p>為了讓你檢查試算表的變更，裝置會保留上次核對的交易、帳戶及股票資料。你要求比對或還原時，App 會把核對資料交由伺服器驗證，不另存帳本副本。新備份會先確認只有擁有者能存取空白檔，才複製資料。原始帳本的分享設定不會改變。</p>
 <h2>伺服器上存了什麼</h2>
 <p>為了讓你不用一直重新登入，我們的登入伺服器（Cloudflare）保存以下項目，沒有其他：</p>
 <ul>
