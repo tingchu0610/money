@@ -15,7 +15,7 @@
  * 股價每 15 分鐘檢查一次。備份排程為 0 19 * * *（每天 UTC 19:00＝台北 03:00，每月 1 號做備份）
  */
 
-const VERSION = '2026-12-17.13';
+const VERSION = '2026-12-17.14';
 const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const TZ = 'Asia/Taipei';
 const TABS_V = 11;
@@ -1081,8 +1081,12 @@ async function getUsClose(ctx, id, now, cacheOnly = false) {
   const latest = old.series.at(-1);
   // 盤前／盤中查過的上個交易日收盤，不應擋住今天的第一輪盤後更新。
   const checkedAfter = old.checked && localDate(ny, old.checked) === d && localHM(ny, old.checked) >= '17:15';
-  if (old.retry > now || (old.checked && ((now - old.checked < 3600000 && (!after || checkedAfter)) ||
-      (latest && latest[0] >= d && !old.notice) || (latest && !after && now - old.checked < 16 * 3600000)))) {
+  // 舊版沒有記錄失敗次數，暫時連線失敗一律等一小時。保留 404、停牌與額度限制。
+  const retryAt = old.retry && old.failures == null && old.notice === '美股行情暫時無法更新，稍後自動重試。'
+    ? old.retry - 3600000 + 45000 : old.retry;
+  // 故障退避到期後允許再次查詢，不讓上一次成功的 checked（盤前最長 16 小時）蓋掉重試時點。
+  if (retryAt ? retryAt > now : old.checked && ((now - old.checked < 3600000 && (!after || checkedAfter)) ||
+      (latest && latest[0] >= d && !old.notice) || (latest && !after && now - old.checked < 16 * 3600000))) {
     if (old.notice) ctx.usNotice = old.notice;
     return old;
   }
@@ -1100,24 +1104,45 @@ async function getUsClose(ctx, id, now, cacheOnly = false) {
   }
   ctx.usQuota--;
   const request = (async () => {
-    let r;
+    let r, j, transient=false, retryAfter=0;
     try {
-      r = await marketFetch(TGM_API + '/summary/' + encodeURIComponent(code), {
-        headers: { Accept: 'application/json', Authorization: 'Bearer ' + env.TGM_KEY }
-      }, 7000);
-      if (r.status === 429 || r.status === 401 || r.status === 403) {
-        if (ctx.usStopped) return old;
+      // 兩次加短暫等待以原本約 7 秒為限。只重試行情 GET，不重送授權交換或錯誤資料。
+      for (const [attempt,timeout] of [4500,2200].entries()) {
+        r=undefined; transient=false;
+        try {
+          r = await marketFetch(TGM_API + '/summary/' + encodeURIComponent(code), {
+            headers: { Accept: 'application/json', Authorization: 'Bearer ' + env.TGM_KEY }
+          }, timeout);
+          if (r.ok) { j=await r.json(); break; }
+          const hint = r.headers?.get('Retry-After')?.trim() || '';
+          if (hint) retryAfter = Math.max(0,Math.ceil(/^\d+$/.test(hint) ? Number(hint) : (Date.parse(hint)-now)/1000)) || 0;
+          transient = r.status===408 || (r.status>=500 && r.status<600);
+          r.body?.cancel().catch(()=>{});
+        } catch (err) {
+          transient = ['AbortError','TimeoutError','TypeError','NetworkError'].includes(err?.name) ||
+            err?.retryable===true || /network connection lost|connection reset|fetch failed|timed out/i.test(err?.message);
+        }
+        if (!transient || attempt || retryAfter || ctx.usStopped || !ctx.usQuota) break;
+        await new Promise(resolve=>setTimeout(resolve,200));
+        if (ctx.usStopped || !ctx.usQuota) break;
+        ctx.usQuota--;
+      }
+      if (ctx.usStopped && !j) return old;
+      if (r && (r.status === 429 || r.status === 401 || r.status === 403)) {
         ctx.usStopped = true; ctx.usAuthExpired = r.status !== 429;
-        const secs = ctx.usAuthExpired ? 3600 : Math.min(86400, Math.max(60, Number(r.headers.get('Retry-After')) || 3600));
+        const secs = Math.max(ctx.usAuthExpired ? 3600 : 60,retryAfter || 3600);
         ctx.usNotice = ctx.usAuthExpired ? '美股授權失效，請重新連結。' : '美股免費額度已用完，稍後自動重試。';
         const pause = { notice: ctx.usNotice, auth: ctx.usAuthExpired, until: now + secs * 1000 };
         ctx.usBlock = Promise.resolve(pause);
         await putJ(env, 'us:pause:' + env.usScope, pause, secs);
         return old;
       }
-      if (r.ok) {
-        const j = await r.json(), p = j.price || {}, day = str(p.lastCloseDate), close = Number(p.lastClose);
-        if (str(j.symbol).toUpperCase() === code && j.currency === 'USD' && /^\d{4}-\d\d-\d\d$/.test(day) &&
+      if (r?.ok && j) {
+        const p = j.price || {}, day = p.lastCloseDate;
+        const close = typeof p.lastClose==='number' ? p.lastClose :
+          typeof p.lastClose==='string' && /^\d+(\.\d+)?$/.test(p.lastClose) ? Number(p.lastClose) : NaN;
+        if (typeof j.symbol==='string' && j.symbol.toUpperCase() === code && j.currency === 'USD' &&
+            typeof day==='string' && /^\d{4}-\d\d-\d\d$/.test(day) && isWeekday(ny,Date.parse(day+'T12:00:00Z')) &&
             day <= d && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day &&
             Number.isFinite(close) && close > 0 && Date.parse(evAt('US', day, 'c')) <= now) {
           const series = old.series.filter(x => x[0] !== day);
@@ -1138,7 +1163,10 @@ async function getUsClose(ctx, id, now, cacheOnly = false) {
       }
     } catch (_) { /* 不把含有請求資訊的錯誤寫到 log */ }
     ctx.usNotice = r && r.status === 404 ? code + ' 暫無收盤價，請確認代號。' : '美股行情暫時無法更新，稍後自動重試。';
-    await putJ(env, key, { ...old, notice: ctx.usNotice, retry: now + (r && r.status === 404 ? 86400000 : 3600000) }, 180 * 86400);
+    // 仍連不上就保留原始報價日、收盤價和取得時間。下一次查詢或排程依次等待 45、90、180 秒，最長 15 分鐘。
+    const failures = transient ? Math.min(6,(old.failures||0)+1) : 0;
+    const wait = failures ? Math.min(900,45*2**(failures-1)) : r?.status===404 ? 86400 : 3600;
+    await putJ(env, key, { ...old, notice:ctx.usNotice, failures, retry:now+Math.max(wait,retryAfter)*1000 }, 180 * 86400);
     return old;
   })();
   tgmPending.set(key, request);

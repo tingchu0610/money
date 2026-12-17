@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v83">
+<meta name="build" content="ledger-v84">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -462,8 +462,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
       <p class="hint" id="stFx" hidden></p>
     </div>
     <div id="stHold" hidden>
- <div class="hsrch"><p class="hint" id="stQHint" style="margin:0 2px 6px"></p><input class="fld" id="stQ" type="search" placeholder="搜尋代號或名稱，如 2330" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票代號或名稱" aria-controls="stRes"><div id="stRes" role="listbox" aria-label="搜尋結果"></div></div>
-      <div id="usLink" class="hint" style="margin:6px 2px 10px" role="status" hidden></div>
+ <div class="hsrch"><p class="hint" id="stQHint" style="margin:0 2px 6px"></p><input class="fld" id="stQ" type="search" placeholder="代號或名稱，如 2330、AAPL" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票代號或名稱" aria-controls="stRes"><div id="stRes" role="listbox" aria-label="搜尋結果" aria-live="polite"></div></div>
       <div id="stList"></div>
       <div class="hint" id="stMeta"></div>
     </div>
@@ -505,7 +504,7 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .stm .fld{margin-bottom:6px}.stm .tg{margin-top:10px}
 .stq{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:12px 14px;margin-top:12px}.stq b{display:block;font-size:15px;margin-bottom:6px}.stq .chips{margin:6px 0}
 .br.stk .v{min-width:0;max-width:62%;overflow-wrap:anywhere;white-space:normal}.br.stk .v small{display:block;line-height:1.45}.stadd{display:block;width:100%;text-align:left;padding:12px 2px;border:0;background:none;color:var(--acc);font-size:15px;font-weight:600}
-.hsrch{position:relative;margin-bottom:6px}#stRes{display:grid;gap:0}#stRes button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:11px 4px;border:0;border-bottom:1px solid var(--line);background:none;font-size:15px;color:var(--ink)}#stRes button small{color:var(--mute);font-size:13px}#stRes p{margin:6px 2px;color:var(--mute);font-size:13px}
+.hsrch{position:relative;margin-bottom:6px}#stRes{display:grid;gap:0}#stRes button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:11px 4px;border:0;border-bottom:1px solid var(--line);background:none;font-size:15px;color:var(--ink)}#stRes button>span{min-width:0;overflow-wrap:anywhere}#stRes button small{color:var(--mute);font-size:13px;text-align:right;flex:none}#stRes button small b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}#stRes button[data-quote-retry]{width:auto;color:var(--accent,var(--ink));justify-self:start}#stRes p{margin:6px 2px;color:var(--mute);font-size:13px}
 #stOverlap .chips{flex-wrap:wrap}#stOverlap .chip{white-space:normal;height:auto;min-height:40px;flex:1 1 140px}
 .hrow .hn .hrm{font-size:13px;padding:2px 0 2px 8px;color:var(--mute)}.hrow .hv{flex-wrap:wrap}.hrow .hv b{white-space:normal;overflow-wrap:anywhere;text-align:right}.hrow .hn>span{min-width:0;overflow-wrap:anywhere}
 .hrow{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:10px 12px;margin-top:8px}.hrow .hn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:15px}.hrow .hn b{font-variant-numeric:tabular-nums}.hrow .hn small{color:var(--mute);font-size:12px}
@@ -553,6 +552,10 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .feat:has(+.lockbox){border-bottom:0}.lockbox{margin:0 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}.lrow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:10px 14px;background:none;border:0;font:inherit;color:inherit;text-align:left;min-height:52px}.lrow+.lrow{border-top:1px solid var(--line)}.lrow b{display:block;font-weight:500;font-size:14px}.lrow small{display:block;font-size:12px;color:var(--mute);line-height:1.45}.lockbox button.lrow{cursor:pointer;padding:10px 14px;margin:0;height:auto;border-radius:0;color:var(--ink);background:none;box-shadow:none;font-size:14px;justify-content:space-between}.lrow i{font-style:normal;color:var(--mute);font-size:20px;line-height:1}
 .lock img{border-radius:22px}.lock p{font-size:17px;font-weight:600;margin:0}.lock .btn{min-width:200px}.lock small{color:var(--mute);font-size:13px;min-height:1em}
 .set hr{border:0;border-top:1px solid var(--line);margin:18px 0 6px}
+#usAdmin{margin:8px 2px 0;color:var(--mute);font-size:14px}
+#usAdmin summary{cursor:pointer;padding:10px 0}
+#usAdmin .lnk{display:inline-flex;align-items:center;min-height:42px;font-size:14px}
+#usLink{overflow-wrap:anywhere}
 .themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .themes button{border:1px solid var(--line);border-radius:14px;padding:10px 8px 8px;display:grid;gap:6px;justify-items:center;font-size:14px}
 .themes button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
@@ -610,6 +613,10 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
         <a href="privacy.html"><span>隱私權政策</span><small>App 用了哪些資料、存在哪裡</small></a>
         <button type="button" id="gForget" class="warn"><span>刪除我的登入資料</span><small>刪掉伺服器上關於你的資料並登出，記帳表不會被刪</small></button>
       </div>
+      <details id="usAdmin" hidden>
+        <summary>進階管理</summary>
+        <div id="usLink" role="status"></div>
+      </details>
     </div>
   </form>
 </div>
@@ -1027,13 +1034,13 @@ function completeCheck(body,j){
   }
   return done.size===sent.size
 }
-async function api(body,checkId){
+async function api(body,checkId,signal){
   if(cfg&&cfg.g){let r;const tk=cfg.token,origin={...cfg};
     if(!activeBook())throw Object.assign(new Error('其他分頁已切換帳本'),{code:'switched'});
     const writes=bookActions.has(body.action),review=['ledgerPreview','ledgerAccept','ledgerRestore'].includes(body.action);
     if(review&&(!checkId||!cfg.sheet||body.sheet!==cfg.sheet))throw new Error('請重新檢查試算表');
     if(writes||review)requireCheck(checkId);
-    try{r=await fetch(GC.api+'/api',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,session:tk})})}catch(e){throw new Error('無法連線')}
+    try{r=await fetch(GC.api+'/api',{method:'POST',signal,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,session:tk})})}catch(e){throw new Error('無法連線')}
     const j=await r.json().catch(()=>({}));
     if(!cfg||cfg.token!==tk||!sameBook(origin)||!activeBook()){const e=new Error('帳號已切換');e.code='switched';throw e}
     // 若另一分頁較早完成或發現了新的異常，這次結果不得覆蓋快取或清掉待傳。
@@ -1317,6 +1324,7 @@ function drawGuard(g,t){
   $('syncInfo').textContent='同步暫停。'+(r?.done?'請重新檢查試算表。':$('guardMessage').textContent)+' '+updated+waiting
 }
 function status(){
+  drawUsLink();
   $('oldPending').hidden=!cfg||cfg.g&&!cfg.sheet||!legacyPending().length;
   $('renamePending').hidden=!cfg||!holdRename();
   const count=cfg?txConflicts().length:0;
@@ -1815,69 +1823,115 @@ function renderBal(){const b=balances();
   const src=$('nwSource'),v=effV();
   src.hidden=!(v&&v.mode==='hold'&&holdsUS(stk.h[v.id])&&usesTgm());
   src.innerHTML=src.hidden?'':tgmCredit()}
-// 私用美股只需一次授權。瀏覽器持有 10 分鐘內有效的加密票券，不會取得 API 金鑰。
-let usFlow=null,usTimer=0,usBusy=false;
+// 私人行情只在管理帳號的進階設定中操作，短效票券僅留在本頁記憶體。
+let usFlow=null,usResult=null;
 const usExpired=(meta,notice='')=>!!meta.usAuthExpired||/授權失效/.test(notice||meta.usNotice||'');
+const usAdminReady=()=>!!(cfg?.g&&cfg.sheet&&!needLogin&&activeBook()&&server.book===bookKey('')&&server.quotes?.usCanLink===true);
+const usCurrent=f=>!!f&&f===usFlow&&sameBook(f.origin)&&usAdminReady();
+function stopUsFlow(message='',linked){
+  const f=usFlow;usFlow=null;
+  if(f){clearTimeout(f.timer);f.request?.abort()}
+  usResult=f&&sameBook(f.origin)&&usAdminReady()&&(message||linked!==undefined)?
+    {origin:f.origin,message,linked,until:Date.now()+75000}:null
+}
 function drawUsLink(){
-  const box=$('usLink'), meta=st?.meta||server?.quotes||{};
-  if(!box)return;
-  if(usFlow&&(usFlow.email!==cfg?.email||usFlow.expires<Date.now())){usFlow=null;clearTimeout(usTimer)}
-  box.hidden=!meta.usCanLink;
-  if(box.hidden)return;
-  const state=usBusy?'busy':usFlow?usFlow.code:usExpired(meta,svNow()?.usNotice)?'expired':meta.usSource==='TGMCharts'?'linked':'off';
-  if(box.dataset.state===state)return;
-  box.dataset.state=state;
-  if(usBusy)box.textContent='正在連結美股行情…';
-  else if(usFlow){
-    box.innerHTML='<span>請在 TGMCharts 確認代碼 <b>'+esc(usFlow.code)+'</b>，同意後請在 10 分鐘內回到這裡，先不要重新整理。</span> '+
-      '<a class="lnk" href="https://tgmcharts.com/connect?code='+encodeURIComponent(usFlow.code)+'" target="_blank" rel="noopener noreferrer">前往授權</a>　<button type="button" class="lnk" data-us="cancel">取消</button>';
-  }else if(state==='expired'){
-    box.innerHTML='美股授權已失效。<button type="button" class="lnk" data-us="start">重新連結美股收盤價</button>';
-  }else if(state==='linked'){
-    box.innerHTML='<details><summary>已連結美股收盤價</summary>只傳送代號，不傳股數或金額。中斷後停止自動查價，歷史紀錄會保留。'+
-      ' <button type="button" class="lnk" data-us="remove">中斷連結</button> · <a class="lnk" href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">管理授權</a></details>';
-  }else box.innerHTML='<button type="button" class="lnk" data-us="start">連結免費美股收盤價</button> · 限私人使用';
+  const admin=$('usAdmin'),box=$('usLink');
+  if(!admin||!box)return;
+  if(usFlow&&!usCurrent(usFlow))stopUsFlow();
+  admin.hidden=!usAdminReady();
+  if(admin.hidden){
+    usResult=null;admin.open=false;box.replaceChildren();delete box.dataset.state;return
+  }
+  if(usResult&&(!sameBook(usResult.origin)||Date.now()>=usResult.until))usResult=null;
+  const m=server.quotes,linked=m.usSource==='TGMCharts'&&!usExpired(m);
+  if(usFlow?.ticket&&linked&&usFlow.canAdopt)stopUsFlow('',true);
+  if(usFlow?.ticket&&Date.now()>=usFlow.expires)stopUsFlow('代碼已過期，請再試一次。');
+  // 連結後立即回到 App 時，另一個節點可能還在回傳前一分鐘的舊狀態。
+  const f=usFlow,confirmed=usResult?.linked;
+  const state=f?.ticket?'code-'+f.code+(f.opened?'-open':''):f?f.action:
+    (confirmed??linked)?'linked':confirmed===undefined&&usExpired(m)?'expired':'off';
+  const note=usResult?.message||'',key=state+'|'+note;
+  if(box.dataset.state===key)return;
+  box.dataset.state=key;
+  if(f?.ticket){
+    box.innerHTML='<div>在 TGMCharts 確認代碼 <b>'+esc(f.code)+'</b>。完成後會自動更新。</div>'+
+      '<a class="lnk" data-us="visit" href="https://tgmcharts.com/connect?code='+encodeURIComponent(f.code)+'" target="_blank" rel="noopener noreferrer">'+
+      (f.opened?'再次開啟':'前往授權')+'</a>　<button type="button" class="lnk" data-us="cancel">取消</button>'
+  }else if(f)box.textContent=f.action==='remove'?'正在中斷連結…':'正在取得代碼…';
+  else if(state==='linked'){
+    box.innerHTML='已連結美股收盤價 · 限私人使用<div>只傳送代號，不傳股數或金額。中斷後保留歷史紀錄。</div>'+
+      '<button type="button" class="lnk" data-us="remove">中斷連結</button> · <a class="lnk" href="https://tgmcharts.com/developers/keys" target="_blank" rel="noopener noreferrer">管理授權</a>'
+  }else box.innerHTML=(note?'<div>'+esc(note)+'</div>':'')+'<button type="button" class="lnk" data-us="start">'+
+    (state==='expired'?'重新連結美股收盤價':'連結免費美股收盤價')+'</button> · 限私人使用';
+  if(note&&state==='linked')box.prepend(document.createTextNode(note+' '))
 }
 function syncUsLink(linked){
-  if(!cfg)return;
-  const info={usCanLink:true,usOn:linked,usSource:linked?'TGMCharts':'',usNotice:'',usAuthExpired:false,us:''};
-  server.quotes={...server.quotes,...info};
-  if(st){st.meta={...st.meta,...info};st.sv=null;st.q={};drawStock();if(st.mode==='hold')stQuotes()}
-  drawUsLink();sync();
+  stopUsFlow('',linked);
+  server.quotes={...server.quotes,usOn:linked,usSource:linked?'TGMCharts':'',usNotice:'',usAuthExpired:false,us:''};
+  drawUsLink()
 }
-function cancelUsLink(){usFlow=null;usBusy=false;clearTimeout(usTimer);drawUsLink()}
-async function pollUsLink(flow){
-  if(usFlow!==flow)return;
-  if(flow.email!==cfg?.email||Date.now()>=flow.expires){cancelUsLink();toast('美股授權碼已過期，請重新連結');return}
-  if(document.visibilityState==='hidden'){usTimer=setTimeout(()=>pollUsLink(flow),5000);return}
+async function usRequest(f,body){
+  const ctrl=f.request=new AbortController();
+  const timeout=setTimeout(()=>ctrl.abort(),Math.min(15000,f.expires?Math.max(1,f.expires-Date.now()):15000));
+  try{return await api(body,undefined,ctrl.signal)}
+  finally{clearTimeout(timeout);f.request=null}
+}
+// 背景頁保留低頻檢查。手機若暫停計時器，回前景會依上次請求時間立即補查。
+function wakeUsLink(){
+  const f=usFlow;
+  if(!f?.ticket)return;
+  drawUsLink();
+  if(!usCurrent(f)||f.request)return;
+  clearTimeout(f.timer);
+  const delay=Math.min(f.expires,f.next)-Date.now();
+  if(delay>0)f.timer=setTimeout(wakeUsLink,delay);else pollUsLink(f)
+}
+async function pollUsLink(f){
+  if(!usCurrent(f)||f.request)return;
   try{
-    const j=await api({action:'usLinkCheck',ticket:flow.ticket});
-    if(usFlow!==flow)return;
-    if(j.linked){cancelUsLink();syncUsLink(true);toast('已連結美股收盤價，輸入代號與股數就好');return}
-    if(j.slow)flow.ms+=5000;
+    const j=await usRequest(f,{action:'usLinkCheck',ticket:f.ticket});
+    if(!usCurrent(f)){drawUsLink();return}
+    if(j.linked===true){syncUsLink(true);return}
+    if(j.slow)f.ms+=5000
   }catch(e){
-    if(usFlow!==flow)return;
-    if(e.code){cancelUsLink();toast(e.message);return}
-    flow.ms=10000;
+    if(!usCurrent(f)){drawUsLink();return}
+    if(e.code&&e.code!=='server'){stopUsFlow(e.message);drawUsLink();return}
+    f.ms=Math.max(10000,f.ms)
   }
-  usTimer=setTimeout(()=>pollUsLink(flow),flow.ms)
+  f.next=Date.now()+f.ms;
+  wakeUsLink()
 }
+document.addEventListener('visibilitychange',wakeUsLink);
+window.addEventListener('focus',wakeUsLink);
+window.addEventListener('pageshow',wakeUsLink);
+$('usAdmin').addEventListener('toggle',()=>{if($('usAdmin').open){drawUsLink();wakeUsLink()}});
 $('usLink').addEventListener('click',async e=>{
-  const action=e.target.closest('[data-us]')?.dataset.us;
-  if(!action||usBusy)return;
-  if(action==='cancel'){cancelUsLink();return}
-  const email=cfg?.email;usBusy=true;drawUsLink();
+  const el=e.target.closest('[data-us]'),action=el?.dataset.us;
+  if(!usAdminReady()||!$('usAdmin').open){e.preventDefault();return}
+  if(!action)return;
+  if(action==='visit'&&usFlow?.ticket){
+    usFlow.opened=true;el.textContent='再次開啟';return
+  }
+  if(action==='cancel'){stopUsFlow();drawUsLink();return}
+  if(usFlow||!['start','remove'].includes(action))return;
+  // 換新代碼時，既有金鑰即使還有行情，也不能當成本次授權的回條。
+  const canAdopt=server.quotes.usSource!=='TGMCharts'&&usResult?.linked!==false;
+  usResult=null;
+  const f=usFlow={origin:{...cfg},action,canAdopt};
+  drawUsLink();
   try{
+    const j=await usRequest(f,{action:action==='remove'?'usUnlink':'usLinkStart'});
+    if(!usCurrent(f))return;
     if(action==='remove'){
-      await api({action:'usUnlink'});cancelUsLink();syncUsLink(false);
-      toast('已停止自動查價。可到 TGMCharts 撤銷金鑰。');return
+      if(j.linked!==false)throw new Error('尚未確認中斷，請稍後再試。');
+      syncUsLink(false);return
     }
-    const j=await api({action:'usLinkStart'});
-    if(email!==cfg?.email)return;
-    const flow=usFlow={email,code:j.code,ticket:j.ticket,expires:j.expires,ms:Math.max(5,j.interval)*1000};
-    usTimer=setTimeout(()=>pollUsLink(flow),flow.ms)
-  }catch(e){toast(e.message||'暫時無法連結美股行情')}
-  finally{usBusy=false;drawUsLink()}
+    if(!j.ticket||!j.code||!Number.isFinite(j.expires)||j.expires<=Date.now())throw new Error('無法取得有效代碼，請稍後再試。');
+    const ms=Math.max(5,Number(j.interval)||5)*1000;
+    Object.assign(f,{code:j.code,ticket:j.ticket,expires:j.expires,ms,next:Date.now()+ms});
+    wakeUsLink()
+  }catch(e){if(usCurrent(f))stopUsFlow(e.message||'暫時無法連結美股行情')}
+  finally{drawUsLink()}
 });
 function tgmCredit(){return '<a class="price-credit" href="https://tgmcharts.com/" rel="noopener noreferrer" target="_blank">行情由 TGMCharts 提供</a>'}
 function usesTgm(meta){return (meta||(server&&server.quotes)||{}).usSource==='TGMCharts'}
@@ -1938,6 +1992,7 @@ function openStock(undo){if(!cfg){openSettings();return}
   drawStock();$('stScrim').hidden=false;document.body.style.overflow='hidden';st.sig0=stSig();
   setTimeout(()=>{const i=$('stAmt');if(st&&st.mode==='manual'){i.focus();i.select()}},60)}
 function closeStock(keep){
+  stClearSearch();
   clearTimeout(stVT);stVT=0;stVN++;
   // 滑掉、點旁邊、Esc：改過的內容先記著，提示可以「復原」；按「取消」就是真的不要
   if(keep&&st&&st.sig0&&stSig()!==st.sig0){const ui={mode:st.mode,cur:st.cur,savedRate:st.cur==='USD'?{...stManualRate(),label:'沿用草稿匯率'}:null,amt:$('stAmt').value,date:$('stDate').value,hold:st.hold?st.hold.map(x=>({...x})):null,ov:st.ov?{...st.ov,cur:curOf(st.ov.acc)}:null,first:st.first,forceOv:st.forceOv,del:[...(st.del||[])],
@@ -1956,7 +2011,7 @@ function stManualRate(){
   if(day<stToday()&&prior?.mode==='manual'&&prior.cur==='USD'&&(prior.fx??prior.rate)>0){
     return {date:day,r:+(prior.fx??prior.rate),label:'沿用原盤點匯率'}}
   return {date:day,r:Number(rates.USD),label:day<stToday()?'使用今天的帳本匯率':'儲存時固定這個匯率'}}
-function stNew(){const a=parseAmt($('stAmt').value);if(isNaN(a))return NaN;if(st.cur==='TWD')return a;const r=stManualRate().r;return r>0?Math.round(a*r*100)/100:NaN}
+function stNew(){const a=parseAmt($('stAmt').value);if(isNaN(a))return NaN;if(st.cur==='TWD')return a;const r=stManualRate().r;return r>0?stMul(a,r):NaN}
 function stAdjDraft(){
   const out=[],d=$('stDate').value||stToday(),removed=stk.adj.filter(x=>st.del&&st.del.has(x.id));
   // 更正已存在的異動時，同一帳戶的拆分或單筆交割沿用原來的生效日。
@@ -1999,7 +2054,7 @@ function drawStock(){if(!st)return;const man=st.mode==='manual';
   $('stMan').hidden=!man;$('stHold').hidden=man;
   $('stCur').textContent=st.cur==='TWD'?'NT$':'US$';$('stAmtL').textContent='持股總市值（'+(st.cur==='TWD'?'台幣':'美元')+'）';
   const {r,label}=stManualRate(),a=parseAmt($('stAmt').value);
-  $('stFx').hidden=st.cur==='TWD';$('stFx').innerHTML=st.cur==='TWD'?'':r>0?`1 美元 ≈ ${(+r.toFixed(3))} 台幣${a>=0?`，約 ${money(a*r)}`:''}（${esc(label)}）`:'目前沒有有效的美元匯率。<button type="button" class="lnk" id="stToTwd">改填台幣</button>';
+  $('stFx').hidden=st.cur==='TWD';$('stFx').innerHTML=st.cur==='TWD'?'':r>0?`1 美元 ≈ ${(+r.toFixed(3))} 台幣${a>=0?`，約 ${money(stMul(a,r))}`:''}（${esc(label)}）`:'目前沒有有效的美元匯率。<button type="button" class="lnk" id="stToTwd">改填台幣</button>';
   // 預覽：只算一次，按下儲存前不會改到正式數字
   const dd=$('stDate').value||stToday(),past=dd<stToday(),sv=man?null:svNow();
   const t=man?null:stHoldTotal(),nv=man?stNew():t.twd;
@@ -2066,7 +2121,7 @@ $('stDate').addEventListener('change',()=>{
   st.confirm=0;$('stSwitch').hidden=true;$('stErr').hidden=true;
   st.sv=null;st.q={};st.fx=null;st.qAt='';st.qErr=0;st.qOk=0;st.loading=false;
   clearTimeout(stVT);stVT=0;stVN++;st.quoteSeq=(st.quoteSeq||0)+1;
-  clearTimeout(stQT);stQN++;st.found=null;st.foundQ='';$('stQ').value='';$('stRes').innerHTML='';
+  stClearSearch();
   if(!st.touched){
     // 換盤點日只載入該日生效的版本。衝突判斷仍以開窗時的 st.base 為準。
     const v=effV(stAt());
@@ -2131,19 +2186,31 @@ function stHoldInit(){
   st.q=st.q||{};stQuotes()}
 // 盤點時點：今天＝現在，過去的盤點日＝那天收盤後（台北 23:59）
 const stAt=()=>{const d=($('stDate')&&$('stDate').value)||stToday();return d>=stToday()?new Date().toISOString():dayEnd(d)};
-async function stQuotes(){
+async function stQuotes(preview,added){
   if(!st)return;
   const panel=st,seq=panel.quoteSeq=(panel.quoteSeq||0)+1;
   if(!st.hold?.length){st.loading=false;drawStock();return}
   const day=$('stDate').value||stToday(),ids=st.hold.map(x=>x.id);
-  const current=()=>st===panel&&st.quoteSeq===seq&&($('stDate').value||stToday())===day;
+  const origin={...cfg},current=()=>st===panel&&st.quoteSeq===seq&&sameBook(origin)&&activeBook()&&($('stDate').value||stToday())===day;
+  const at=stAt(),reuse=preview&&preview.day===day&&Date.now()-preview.when<30000&&
+    sameBook(preview.origin)&&activeBook()&&stPriceOk(preview.result.quotes?.[added],at);
+  if(reuse){
+    st.q={...(st.qAt===day?st.q:{}),[added]:preview.result.quotes[added]};
+    st.qAt=day;st.meta=preview.result.meta;st.fx=preview.result.fx
+  }
   st.loading=true;drawStock();
   try{
-    const j=await api({action:'stockQuotes',ids,at:stAt()});
+    const j=reuse&&!preview.temporary&&ids.length===1?preview.result:await stRead({action:'stockQuotes',ids,at},current);
     if(!current())return;
-    st.q=j.quotes||{};st.qAt=day;st.fx=j.fx;st.meta=j.meta;st.qErr=0;st.qOk=Date.now();
+    const prices={};
+    for(const id of ids){
+      const px=j.quotes?.[id],prior=st.qAt===day&&st.q?.[id];
+      if(stPriceOk(px,at))prices[id]=px;
+      else if(id.startsWith('US:')&&j.meta?.usOn&&stPriceOk(prior,at))prices[id]={...prior,stale:true}
+    }
+    st.q=prices;st.qAt=day;st.fx=j.fx;st.meta=j.meta;st.qErr=0;st.qOk=Date.now();
     st.sv=null;
-  }catch(e){if(current())st.qErr=1}
+  }catch(e){if(current()){st.qErr=1;if(st.qAt===day)for(const id of ids)if(st.q[id])st.q[id]={...st.q[id],stale:true}}}
   finally{if(current()){st.loading=false;stValue();drawStock()}}
 }
 // 預覽與儲存使用相同明細，避免行情回來時覆寫另一個日期或剛開啟的表單。
@@ -2168,6 +2235,18 @@ function stValue(){
   },350)
 }
 const svNow=()=>st&&st.sv&&st.sv.key===stVKey()?st.sv:null;
+// 與 Worker 的 mulFix 相同。每檔用股數、原幣單價和匯率一起換算，最後才四捨五入到分。
+function stMul(...xs){
+  let product=1n,scale=0;
+  for(const x of xs){
+    const text=String(x).trim();
+    if(!/^\d+(\.\d+)?$/.test(text))return NaN;
+    const [whole,fraction='']=text.split('.');
+    product*=BigInt(whole+fraction);scale+=fraction.length
+  }
+  const divisor=10n**BigInt(scale),cents=product*100n;
+  return Number(cents/divisor+(cents%divisor*2n>=divisor?1n:0n))/100
+}
 // 這一檔在盤點時點用的價格：有伺服器試算就用它的；不然手動價優先（手動價從盤點時點起生效），其次是行情
 function hPrice(x,sv=svNow()){const it=sv&&sv.items&&sv.items[x.id];
   if(it){const mt=st.meta||(server&&server.quotes)||{},lat=x.mk==='TWO'?mt.two:x.mk==='US'?mt.us:mt.tw,old=it.s!=='m'&&(it.stale||(!it.expires&&lat&&it.d&&dayN(it.d,lat)>7));
@@ -2182,24 +2261,24 @@ function stUsd(){
   return ($('stDate').value||stToday())===stToday()&&Number(rates.USD)>0?Number(rates.USD):0
 }
 function stHoldTotal(){const sv=svNow();if(sv)return {twd:sv.status==='完整'?Number(sv.twd):NaN,miss:sv.miss||[],server:true};
-  let twd=0,miss=[];for(const x of st.hold||[]){const pr=hPrice(x,sv);if(!shOk(x.mk,cleanSh(x.shares))){miss.push(x.code);continue}if(!pr){miss.push(x.code);continue}
-  let v=Number(cleanSh(x.shares))*pr.p;if(x.mk==='US'){const r=stUsd();if(!(r>0)){miss.push('美元匯率');continue}v*=r}twd+=v}
+  let twd=0,miss=[];for(const x of st.hold||[]){const pr=hPrice(x,sv),sh=cleanSh(x.shares);if(!shOk(x.mk,sh)||!pr){miss.push(x.code);continue}
+  const r=x.mk==='US'?stUsd():1;if(!(r>0)){miss.push('美元匯率');continue}
+  const v=stMul(sh,pr.p,r);if(!Number.isFinite(v)){miss.push(x.code);continue}twd+=v}
   return {twd:miss.length?NaN:Math.round(twd*100)/100,miss:[...new Set(miss)],est:true}}
 function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(ae)?(ae.dataset.sh!==undefined?`[data-sh="${ae.dataset.sh}"]`:ae.dataset.mp!==undefined?`[data-mp="${ae.dataset.mp}"]`:''):'',fp=fk?ae.selectionStart:0;
   const L=st.hold||[],dw=x=>`$${Number(x).toLocaleString('en-US',{maximumFractionDigits:2})}`;
-  if(typeof drawUsLink==='function')drawUsLink();
   const m=st.meta||server?.quotes||{},hasUS=holdsUS(L),known=svNow(),waiting=st.loading||(!known&&stVT);
   const rowPrices=new Map(L.map(x=>[x,hPrice(x,known)]));
   const fetching=x=>waiting&&(x.mk!=='US'||m.usOn);
   $('stList').innerHTML=L.map((x,i)=>{const pr=rowPrices.get(x),sh=cleanSh(x.shares),bad=sh!==''&&!shOk(x.mk,sh)&&Number(sh)!==0,zero=sh!==''&&Number(sh)===0;
-    const val=pr&&shOk(x.mk,sh)?Number(sh)*pr.p:NaN;
+    const val=pr&&shOk(x.mk,sh)?stMul(sh,pr.p):NaN;
     const needUsd=x.mk==='US'&&pr&&(known?(known.miss||[]).includes('美元匯率'):!(stUsd()>0));
     return `<div class="hrow" data-i="${i}"><div class="hn"><span><b>${esc(x.code)}</b> ${esc(x.name)} <small>${MKN[x.mk]||''}${x.mk==='US'?' · 美元':''}</small></span><button type="button" class="lnk hrm" data-rm="${i}" aria-label="移除 ${esc(x.code)}">移除</button></div>
     <div class="hv"><input class="fld num hsh" data-sh="${i}" inputmode="${x.mk==='US'?'decimal':'numeric'}" value="${esc(x.shares)}" placeholder="股數" aria-label="${esc(x.code)} 股數"><span>股</span>${pr?`<span>× ${esc(String(+(+pr.p).toFixed(6)))}<br><small>${esc(pr.src)}</small></span>`:''}<b class="num">${sh===''?'<span class="miss">請填股數</span>':zero?'':!pr?`<span class="miss">${fetching(x)?'查價中…':x.mk==='US'&&!m.usOn?'待填美元單價':'待補價格'}</span>`:isNaN(val)?'—':x.mk==='US'?'US'+dw(val)+(needUsd?'<br><small class="miss">缺美元匯率</small>':''):money(val)}</b></div>
     ${bad?`<p class="sterr">${sh==='x'?'股數格式不對（千分位要像 1,200）':x.mk==='US'?'美股股數最多 6 位小數':'台股股數要整數'}</p>`:''}
     ${zero?`<p class="sterr">股數是 0。賣光了就按右上「移除」</p>`:''}${x.mpRaw&&!mpOk(x.mpRaw)?`<p class="sterr">手動價格式不對（千分位要像 1,200）</p>`:''}
     ${x.mp||x.mpRaw||(!pr&&!fetching(x))?`<div class="hmp"><label for="mp${i}">手動價${x.mk==='US'?'（美元）':''}</label> <input class="fld num" id="mp${i}" data-mp="${i}" inputmode="decimal" value="${esc(x.mpRaw??x.mp)}" placeholder="${x.mk==='US'?'美元':'台幣'}"></div>`:''}
-    </div>`}).join('')+(L.length?'':'<p class="hint" style="margin-top:10px">加入股票後，填入你持有的股數。</p>')+(st.restore&&!L.length?`<button type="button" class="lnk" id="stRestore" style="margin-top:6px">恢復上次的 ${st.restore.length} 檔持股（${esc(st.restore.slice(0,3).map(x=>x.code).join('、'))}${st.restore.length>3?'…':''}）</button>`:'');
+    </div>`}).join('')+(st.restore&&!L.length?`<button type="button" class="lnk" id="stRestore" style="margin-top:6px">恢復上次的 ${st.restore.length} 檔持股（${esc(st.restore.slice(0,3).map(x=>x.code).join('、'))}${st.restore.length>3?'…':''}）</button>`:'');
   const t=stHoldTotal();
   // 缺的是什麼分開講：股數、某一檔的價格、美元匯率
   const noSh=L.filter(x=>!shOk(x.mk,cleanSh(x.shares))).map(x=>x.code),noFx=t.miss.includes('美元匯率'),noPx=t.miss.filter(c=>c!=='美元匯率'&&!noSh.includes(c));
@@ -2209,7 +2288,7 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   const symbols=new Set(L.map(x=>x.mk));
   const md=d=>d?String(d).slice(5,10).replace('-','/'):'';
   const sharing=hasUS&&usesTgm(m);
-  $('stQHint').textContent=usExpired(m,known?.usNotice)?'台股收盤後自動更新。美股可先填單價。':m.usOn?'輸入代號（例如 2330、AAPL），收盤後自動更新。':m.usCanLink?'台股收盤後自動更新。美股可連結行情，或自行填價。':'台股收盤後自動更新。美股請填美元單價。';
+  $('stQHint').textContent=m.usOn?'輸入代號看收盤價，選取後填股數。':'台股自動查價，美股請填美元單價。';
   const prices=[],lines=[];
   for(const mk of symbols){
     const group=L.filter(x=>x.mk===mk),manual=group.every(x=>rowPrices.get(x)?.src==='手動價');
@@ -2235,7 +2314,7 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   if(L.some(x=>x.mp))lines.push('有更新的市場行情後，會改用新價格。');
   lines.push('收盤後更新，供估算資產使用。');
   const notice=known?.usNotice||known?.meta?.usNotice||m.usNotice||'';
-  const msg=!hasUS?'':usExpired(m,notice)?(m.usCanLink?'':'美股授權已失效，請聯絡管理者更新。'):notice;
+  const msg=!hasUS?'':usExpired(m,notice)?'美股行情暫時無法更新。':notice;
   const expanded=$('stMetaD')?.open;
   $('stMeta').innerHTML=L.length?
     (st.qErr?'行情暫時讀不到，可稍後重試。':`<details id="stMetaD"${expanded?' open':''}><summary>${esc(prices.join(' · '))} ›</summary><ul>${lines.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></details>`)+
@@ -2245,27 +2324,147 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   // 重畫後游標留在原本的格子（行情回來時不會打斷輸入）
   if(fk){const n=$('stList').querySelector(fk);if(n){n.focus();try{n.setSelectionRange(fp,fp)}catch(_){}}}}
 let stQT=0,stQN=0;
-async function stSearch(){const q=$('stQ').value.trim();const n=++stQN;if(!q){$('stRes').innerHTML='';return}
-  let j;try{j=await api({action:'stockSearch',q})}catch(e){if(n===stQN)$('stRes').innerHTML='<p>搜尋暫時不能用，'+esc(e.message)+'</p>';return}
-  if(n!==stQN||!st||$('stQ').value.trim()!==q)return;   // 只顯示「現在這個字」的結果
-  st.found=j.items||[];st.foundQ=q;const Q=q.toUpperCase();let extra='';
-  if(!st.found.some(x=>x.code===Q)){if(/^\d{4,6}[A-Z]?$/.test(Q))extra=['TW','TWO'].map(mk=>`<button type="button" data-add="${mk}:${esc(Q)}" role="option"><span>加入${MKN[mk]} <b>${esc(Q)}</b></span><small>${j.twReady?'清單裡沒有，先待補價格':'台股清單收盤後更新；請選上市或上櫃'}</small></button>`).join('');
-    else if(/^[A-Z][A-Z.\-]{0,9}$/.test(Q))extra=`<button type="button" data-add="US:${esc(Q)}" role="option"><span>加入美股 <b>${esc(Q)}</b></span><small>${j.us==='off'?'美股行情未連結，可自行填價':'加入後查詢收盤價'}</small></button>`}
-  $('stRes').innerHTML=st.found.slice(0,8).map(x=>`<button type="button" data-add="${esc(x.id)}" role="option"><span><b>${esc(x.code)}</b> ${esc(x.name)}</span><small>${MKN[x.mk]}${x.p?' · '+esc(String(x.p)):x.mk==='US'&&(st.meta||server.quotes)?.usOn?' · 加入後查價':''}</small></button>`).join('')+extra+(!st.found.length&&!extra?'<p>找不到，試試代號</p>':'')+(j.us&&j.us!=='off'?`<p>${esc(j.us)}</p>`:'')+
-    (usesTgm(j.meta||st.meta)&&st.found.some(x=>x.mk==='US'&&x.p)?tgmCredit():'')}
-function stAdd(id){const ex=(st.hold||[]).findIndex(x=>x.id===id);$('stQ').value='';$('stRes').innerHTML='';
-  if(ex>=0){toast('已在清單裡，直接改股數');drawStock();const i=document.querySelector(`[data-sh="${ex}"]`);i&&(i.focus(),i.select());return}
+function stClearSearch(clear=true){
+  clearTimeout(stQT);stQN++;
+  if(st){st.found=null;st.foundQ='';st.searching=null;st.preview=null;st.recover=null}
+  if(clear)$('stQ').value='';
+  $('stRes').replaceChildren()
+}
+// 只重試讀取。逾時、連線中斷或服務暫時出錯才重送一次，避免重送寫入或登入要求。
+async function stRead(body,current){
+  for(let i=0;i<2;i++){
+    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),11000);
+    try{return await api(body,undefined,ctl.signal)}
+    catch(e){
+      if(i||!current()||!navigator.onLine||(e.code&&e.code!=='server')||(!ctl.signal.aborted&&!/無法連線|HTTP 5|HTTP 408/.test(e.message)&&!e.code))throw e
+    }finally{clearTimeout(timer)}
+    await new Promise(resolve=>setTimeout(resolve,420));
+    if(!current())throw new Error('已切換搜尋')
+  }
+}
+function stPriceOk(x,at){
+  return !!x&&Number.isFinite(x.p)&&x.p>0&&/^\d{4}-\d\d-\d\d$/.test(x.d)&&
+    (x.s==='o'||x.s==='c')&&Number.isFinite(Date.parse(x.at))&&x.at<=at
+}
+function stMatchText(x,price,missing){
+  if(!price)return esc(MKN[x.mk]+' · '+missing);
+  const usd=x.mk==='US',p=price.p.toLocaleString('en-US',{minimumFractionDigits:usd?2:0,maximumFractionDigits:6});
+  const date=(price.d.slice(0,4)===stToday().slice(0,4)?price.d.slice(5):price.d).replaceAll('-','/');
+  return '<b>'+esc((usd?'US$':'NT$')+p)+'</b><br>'+esc(MKN[x.mk]+' · '+(price.stale?'沿用 ':'')+date+(price.s==='o'?' 開盤':' 收盤'))
+}
+function stSearch(recovered=false){
+  const panel=st,q=$('stQ').value.trim(),Q=q.toUpperCase(),day=$('stDate').value||stToday();
+  if(!panel||!q||panel.mode!=='hold')return;
+  if(panel.searching)return panel.searching;
+  const n=++stQN,origin={...cfg},at=stAt(),box=$('stRes');
+  const current=()=>st===panel&&n===stQN&&st.mode==='hold'&&sameBook(origin)&&activeBook()&&
+    $('stQ').value.trim()===q&&($('stDate').value||stToday())===day;
+  const meta=panel.meta||server?.quotes||{},us=/^[A-Z][A-Z0-9.-]{0,11}$/.test(Q);
+  const usRow={id:'US:'+Q,mk:'US',code:Q,name:''};
+  const button=(x,text)=>'<button type="button" data-add="'+esc(x.id)+'" role="option"><span><b>'+esc(x.code)+'</b> '+esc(x.name||'')+'</span><small>'+text+'</small></button>';
+  function show(rows,extra='',source=meta){
+    box.innerHTML=rows.map(x=>button(x,stMatchText(x,x.price,x.reason||'待補價格'))).join('')+extra+
+      (usesTgm(source)&&rows.some(x=>x.mk==='US'&&x.price)?tgmCredit():'')
+  }
+  panel.searching=(async()=>{
+    const direct=us&&meta.usOn&&usesTgm(meta);
+    let j;
+    box.innerHTML='<p role="status">'+(direct?'查價中…':'搜尋中…')+'</p>';
+    try{
+      // 私人美股可由代號直接讀取行情，無需先下載台股清單。
+      j=direct?{items:[usRow]}:await stRead({action:'stockSearch',q},current)
+    }catch(e){
+      if(!current())return;
+      if(!e.code&&us&&meta.usOn)j={items:[usRow]};
+      else {box.innerHTML='<p>搜尋暫時無法使用。<button type="button" class="lnk" data-quote-retry>重新查詢</button></p>';return}
+    }
+    if(!current())return;
+    const rows=(j.items||[]).slice(0,8).map(x=>({...x,price:null}));
+    let extra='';
+    if(!rows.some(x=>x.code===Q)){
+      if(/^\d{4,6}[A-Z]?$/.test(Q))extra=['TW','TWO'].map(mk=>button({id:mk+':'+Q,code:Q,mk},MKN[mk]+' · '+(j.twReady?'清單查無代號':'待更新'))).join('');
+      else if(us)rows.unshift(usRow)
+    }
+    if(!rows.length&&!extra)extra='<p>找不到，試試代號</p>';
+    const ids=rows.filter(x=>x.mk!=='US'||j.us!=='off'&&(x.code===Q||x.p)).map(x=>x.id);
+    let result,failed=false;
+    if(ids.length){
+      const remembered=panel.lastPrices;
+      if(remembered&&sameBook(remembered.origin)&&day===remembered.day){
+        for(const x of rows){
+          const prev=remembered.values.get(x.id);
+          if(ids.includes(x.id)&&stPriceOk(prev,at))x.price={...prev,stale:true};
+          x.reason='查價中…'
+        }
+        if(rows.some(x=>x.price)){
+          panel.found=rows;
+          panel.preview={day,when:Date.now(),origin,temporary:true,
+            result:{meta,fx:remembered.fx,quotes:Object.fromEntries(rows.filter(x=>x.price).map(x=>[x.id,x.price]))}};
+          show(rows,extra)
+        }
+      }
+      try{result=await stRead({action:'stockQuotes',ids,at},current)}
+      catch(e){if(!current())return;if(e.code&&e.code!=='server'){box.innerHTML='<p>'+esc(e.message)+'</p>';return}failed=true}
+      if(!current())return;
+      if(!remembered||!sameBook(remembered.origin)||remembered.day!==day)
+        panel.lastPrices={origin,day,values:new Map()};
+      const cache=panel.lastPrices.values;
+      if(result?.meta)panel.meta=result.meta;
+      if(result?.fx)panel.lastPrices.fx=result.fx;
+      for(const x of rows){
+        const px=result?.quotes?.[x.id];
+        if(x.mk==='US'&&(j.us==='off'||result?.meta?.usOn===false)){x.price=null;cache.delete(x.id);continue}
+        if(stPriceOk(px,at)){
+          x.price=px;cache.set(x.id,px);
+          if(cache.size>80)cache.delete(cache.keys().next().value)
+        }else if(px)x.price=null;
+        x.reason=failed?'暫時無法查價':day<stToday()?'當日無報價':'暫無報價'
+      }
+      if(result){
+        const kept=rows.filter(x=>x.price&&!result.quotes?.[x.id]);
+        const quotes={...result.quotes,...Object.fromEntries(kept.map(x=>[x.id,x.price]))};
+        panel.preview={result:{...result,quotes},day,when:Date.now(),origin,temporary:!!kept.length}
+      }
+      // 回復網路或服務端短暫退避後再試一次。關閉、改字、換帳本、換日期都會取消。
+      if(!recovered&&(failed||/美股行情暫時無法更新/.test(result?.meta?.usNotice||''))){
+        const resume=()=>{
+          if(!current()||panel.searching||!navigator.onLine||document.hidden)return;
+          stClearSearch(false);stSearch(true)
+        };
+        panel.recover=resume;stQT=setTimeout(resume,50000)
+      }
+      if(failed||rows.some(x=>!x.price&&ids.includes(x.id)))
+        extra+='<button type="button" class="lnk" data-quote-retry>重新查詢</button>'
+    }
+    for(const x of rows)if(x.mk==='US'&&(j.us==='off'||result?.meta?.usOn===false))x.reason='可填美元單價';
+    panel.found=rows;panel.foundQ=q;
+    show(rows,extra,result?.meta||meta)
+  })().finally(()=>{if(current())panel.searching=null});
+  return panel.searching
+}
+function stAdd(id){const ex=(st.hold||[]).findIndex(x=>x.id===id);const preview=st.preview;
+  if(ex>=0){stClearSearch();toast('已在清單裡，直接改股數');drawStock();const i=document.querySelector(`[data-sh="${ex}"]`);i&&(i.focus(),i.select());return}
   const f=(st.found||[]).find(x=>x.id===id)||{};const[mk,code]=id.split(':');
-  st.touched=true;st.hold.push({id,code,name:f.name||'',mk,shares:'',mp:'',mpDate:''});stQuotes();
+  stClearSearch();st.touched=true;st.hold.push({id,code,name:f.name||'',mk,shares:'',mp:'',mpDate:''});stQuotes(preview,id);
   const panel=st;setTimeout(()=>{if(st!==panel)return;const i=document.querySelector(`[data-sh="${st.hold.length-1}"]`);i?.focus()},30)}
-function stMode(mode){if(!st||st.mode===mode)return;st.mode=mode;st.confirm=0;$('stSwitch').hidden=true;if(mode==='hold'&&!st.hold)stHoldInit();
+function stMode(mode){if(!st||st.mode===mode)return;stClearSearch();st.mode=mode;st.confirm=0;$('stSwitch').hidden=true;if(mode==='hold'&&!st.hold)stHoldInit();
   // 切回填總市值：帶入最近一筆完整的台幣總額（停止追蹤的不帶）
   if(mode==='manual'&&!$('stAmt').value.trim()){const c=stockAt(stAt());if(c.st==='hold'||c.st==='manual'||c.st==='stale'){st.cur='TWD';$('stAmt').value=fmtIn(c.twd)}}
   drawStock();stValue();if(mode==='manual')setTimeout(()=>{const i=$('stAmt');i.focus();i.select()},30)}
-$('stQ').addEventListener('input',()=>{clearTimeout(stQT);stQN++;st.found=null;st.foundQ='';$('stRes').innerHTML='';stQT=setTimeout(stSearch,250)});
+function stTyping(e){
+  stClearSearch(false);
+  if(e.isComposing&&e.type==='input')return;
+  const q=$('stQ').value.trim();
+  if(q)stQT=setTimeout(stSearch,/^[a-z]/i.test(q)?450:240)
+}
+window.addEventListener('online',()=>st?.recover?.());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)st?.recover?.()});
+$('stQ').addEventListener('input',stTyping);
+$('stQ').addEventListener('compositionend',stTyping);
+$('stRes').addEventListener('click',e=>{if(e.target.closest('[data-quote-retry]')){stClearSearch(false);stSearch()}});
 // Enter：只加入和輸入完全相同的代號（結果還沒回來就先等它）
-$('stQ').addEventListener('keydown',async e=>{if(e.key!=='Enter')return;e.preventDefault();const q=$('stQ').value.trim(),Q=q.toUpperCase();if(!q)return;
-  if(st.foundQ!==q){clearTimeout(stQT);await stSearch();if(!st||$('stQ').value.trim()!==q)return}
+$('stQ').addEventListener('keydown',async e=>{if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;e.preventDefault();const q=$('stQ').value.trim(),Q=q.toUpperCase(),panel=st;if(!q||!panel)return;
+  if(st.foundQ!==q){clearTimeout(stQT);const ready=stSearch(),n=stQN;await ready;if(st!==panel||n!==stQN||st.foundQ!==q||$('stQ').value.trim()!==q)return}
   const hit=(st.found||[]).filter(x=>x.code===Q);if(hit.length===1){stAdd(hit[0].id);return}
   const b=$('stRes').querySelectorAll('[data-add]');if(b.length===1)stAdd(b[0].dataset.add)});
 $('stHold').addEventListener('click',e=>{const a=e.target.closest('[data-add]');if(a){stAdd(a.dataset.add);return}
@@ -2303,7 +2502,7 @@ function stockQuoteCaption(s,meta){
   const stale=s.old||marks.some(([,mk,d])=>d<meta?.expected?.[mk]||mk==='US'&&(meta?.usNotice||meta?.usAuthExpired));
   if(dates.size>1)return stale?'沿用各市場收盤價，點開看日期':'依各市場收盤價估算，點開看日期';
   const date=marks[0][2].slice(5).replace('-','/'),price=date+(/開\d\d-/.test(q)?' 行情':' 收盤價');
-  return (stale?'沿用 '+price+(marks.some(m=>m[1]==='US')&&usExpired(meta||{})?(meta?.usCanLink?'，請重新連結':'，授權待更新'):'，稍後自動重試'):'依 '+price+'估算')+(manual?'（含手動價）':'')}
+  return (stale?'沿用 '+price+'，稍後自動重試':'依 '+price+'估算')+(manual?'（含手動價）':'')}
 function stockRow(){const v=effV();if(!v||v.mode==='archive')return `<button type="button" class="stadd" id="stAdd">＋ 加入股票與 ETF</button>`;
   const s=stockAt(),d=x=>new Date(x).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric'});
   const sub=v.pending?'已存手機，連線後會同步':s.st==='manual'?d(v.at)+' 手動更新':s.st==='hold'?stockQuoteCaption(s,server.quotes):s.st==='stale'?'暫用上次完整市值 · '+d(s.at):s.st==='pending'?'市值待補，尚未計入淨資產':'';

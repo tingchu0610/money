@@ -4,6 +4,12 @@
 
 線上版：https://money.doublebearstudio.com
 
+## v84 股票查價
+
+- 在「股票與 ETF → 逐檔輸入」輸入代號，選取前即可查看單價、幣別與報價日期。私人美股使用已設定的收盤價服務，依舊限指定內部帳號。搜尋不要求使用者操作授權，亦不會寫入持股。首次查無價格時顯示缺價，不用零元估算。
+- 搜尋會忽略舊代號與舊盤點日的回應。短暫連線中斷時自動重試，若仍無法更新，當次視窗內相同帳本、日期及代號的有效舊價會標示「沿用」。伺服器對暫時性美股連線錯誤最多立即重試一次，再失敗則從 45 秒開始延長等待，並遵守服務商的重試時限。查無代號、憑證錯誤與額度限制另行處理。
+- 每檔台幣金額以股數 × 原幣單價 × 匯率計算，先四捨五入至分再合計。正式估值仍由伺服器核對。搜尋結果採用盤點時點已公布的價格，不是盤中即時報價。
+
 ## v83 正式版
 
 - 「查看變更」會比對這台裝置最後一次成功同步時，由伺服器核對的帳本資料。確認採用或還原前，會在使用者的雲端硬碟建立私人還原點，核對所有分頁內容，再驗證帳本與預覽是否仍然相符。刪除的交易還原到紀錄表末尾。按「重新檢查」才恢復同步及補傳草稿。
@@ -88,9 +94,9 @@ Google 版第一次連線時，會在 7 個一般分頁的標題列和 4 個股�
 
 1. 部署 `worker/worker.js` 到測試 Worker，綁定獨立 KV `LEDGER`。沿用既有 Google OAuth 設定方式，填入 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（Secret）、`ENC_KEY`（32 bytes base64，Secret）、`APP_ORIGIN` 和 `REDIRECT_URI`。測試站的 `config.js` 要指向同一台測試 Worker。用空白測試帳本，避免新舊 Worker 同時寫入同一帳本。完整流程見 `publish.html`。
 2. 保留每月備份排程，另加行情排程 `*/15 * * * *`。台股及匯率不用金鑰。只填總市值不會查價，逐檔才會自動更新。
-3. **私人美股選用**。將 Worker 的 `TGM_OWNER_EMAIL` 設為本人登入 App 的 Google 信箱。不要設定 `MASSIVE_KEY`。在「餘額 → 股票與 ETF → 逐檔輸入」按「連結免費美股收盤價 → 前往授權」，在 TGMCharts 核對代碼並同意，10 分鐘內回到 App。之後填代號和股數即可。金鑰加密存放於 Worker 的 KV。也可另設 `TGM_KEY` Secret 取代 App 授權，仍須設定 `TGM_OWNER_EMAIL`。切勿將金鑰寫入前端或提交到 Git。
+3. **私人美股選用**。將 Worker 的 `TGM_OWNER_EMAIL` 設為本人登入 App 的 Google 信箱。不要設定 `MASSIVE_KEY`。管理者在「設定 → 進階管理」按「連結免費美股收盤價 → 前往授權」，在 TGMCharts 核對代碼並同意，10 分鐘內回到 App。之後填代號和股數即可。金鑰加密存放於 Worker 的 KV。也可另設 `TGM_KEY` Secret 取代 App 授權，仍須設定 `TGM_OWNER_EMAIL`。切勿將金鑰寫入前端或提交到 Git。
 4. 以 `2330`、`0050`、`6488`、`AAPL` 各測一筆，核對日期、股數、匯率及帳本總額。美股取 [TGMCharts 官方收盤價](https://tgmcharts.com/developers/docs/summary) 的 `price.lastClose`，不使用盤中價。首次查價無法重建所有過去行情。額度用完或來源延遲時保留舊價並提示，沒有價格時可稍後再試。每次最多查 12 個新代號。排程分批更新，下一次同步時寫入帳本。
-5. 要停用 App 授權，在「已連結美股收盤價」選「中斷連結」，也可到 [TGMCharts 撤銷金鑰](https://tgmcharts.com/developers/keys)。若使用 Worker Secret，請從 Worker 移除。切換使用者或移除指定信箱前先中斷舊連結。
+5. 要停用 App 授權，在「設定 → 進階管理 → 已連結美股收盤價」選「中斷連結」，也可到 [TGMCharts 撤銷金鑰](https://tgmcharts.com/developers/keys)。若使用 Worker Secret，請從 Worker 移除。切換使用者或移除指定信箱前先中斷舊連結。
 
 依 [TGMCharts 方案](https://tgmcharts.com/developers/docs/authentication-and-limits) 與 [使用條款第 19 條](https://tgmcharts.com/terms)，2026-12-17 免費額度為每帳號每日 500 單位，可作個人或內部用途。**公開版請保留私人行情限制**。如需對其他使用者顯示，須先確認授權。原有 Massive 日檔及搜尋保留為獨立選項，僅在有適用授權時設定 `MASSIVE_KEY` 與選用的 `MASSIVE_BASE`。
 
@@ -110,10 +116,11 @@ Google 版第一次連線時，會在 7 個一般分頁的標題列和 4 個股�
 在專案根目錄用 Node.js 22 或更新版本執行。瀏覽器測試需要 Playwright 和 Chrome，測試帳本與美股授權都是模擬資料。最後一個指令會連線到證交所、櫃買中心與央行，不會寫入 Google 試算表。
 
 ```sh
-node --test tests/worker-ledger.cjs tests/us-quotes.cjs
+node --test tests/worker-ledger.cjs tests/us-quotes.cjs tests/fx-round84.cjs
 node tests/guard-ui.cjs
 node tests/quotes.cjs
 node tests/stock-panel.cjs
+node tests/us-search84.cjs
 node tests/sync-drafts.cjs
 node tests/live-tw.cjs
 ```

@@ -11,7 +11,7 @@ const html = require('node:fs').readFileSync(app,'utf8').replace('let st=null;',
     invest(){accounts[0].group='投資・貸款'},
     addYen(){accounts.push({name:'日圓',currency:'JPY'})},
     mismatch(){let msg;adjAmtOk('US$20','日圓',s=>msg=s,'交割金額');return msg},
-    quota(){st.meta={...server.quotes,usNotice:'美股免費額度已用完。',usAuthExpired:false};drawStock()}
+    quota(){server.quotes={...server.quotes,usNotice:'美股免費額度已用完。',usAuthExpired:false};drawUsLink()}
   };`);
 const root = 'http://localhost:38851';
 const cfg = {g:1, email:'test@example.invalid', sheet:'local-1', token:'mock', quick:'mock'};
@@ -25,7 +25,7 @@ const fx = {d:'2026-12-15',r:30,at:'2026-12-15T08:30:00.000Z'};
 
 async function check(browser,stock,exercise){
   const ctx=await browser.newContext({viewport:{width:390,height:860},isMobile:true,hasTouch:true,timezoneId:'Asia/Taipei',serviceWorkers:'block'});
-  const page=await ctx.newPage(),errors=[],saved=[];
+  const page=await ctx.newPage(),errors=[],saved=[],links=[];
   const db={ok:true,stock,tx:[],accounts:[{name:'銀行',currency:'TWD',group:'銀行帳戶',opening:190000}],
     rates:{TWD:1,USD:30},categories:[],members:{},rules:[],splits:[],trips:[],features:['stock1','stock2'],prefs:{budget:0},quotes:meta};
   page.setDefaultTimeout(4500);
@@ -38,6 +38,7 @@ async function check(browser,stock,exercise){
     if(u.pathname==='/config.js')return route.fulfill({contentType:'application/javascript',body:"window.LEDGER_CONFIG={api:location.origin,clientId:'mock'}"});
     if(u.pathname!=='/api')return route.abort();
     const body=req.postDataJSON(),past=body.at&&body.at<=yesterday;
+    if(/^us(Link|Unlink)/.test(body.action))links.push(body.action);
     if(body.action==='usLinkStart')return json({ok:true,code:'ABCD-EFGH',ticket:'local',expires:Date.parse(current)+600000,interval:5});
     if(body.action==='usLinkCheck'){Object.assign(meta,{usOn:true,usSource:'TGMCharts'});return json({ok:true,linked:true})}
     if(body.action==='usUnlink'){Object.assign(meta,{usOn:false,usSource:''});return json({ok:true,linked:false})}
@@ -56,7 +57,7 @@ async function check(browser,stock,exercise){
   try{
     await page.goto(root+'/#budget');
     await page.locator('#stRow,#stAdd').click();
-    await exercise(page,saved);
+    await exercise(page,saved,links);
     assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
 }
@@ -134,23 +135,67 @@ async function check(browser,stock,exercise){
       await p.evaluate(()=>caseStock.addYen());
       assert.match(await p.evaluate(()=>caseStock.mismatch()),/請填日圓金額/);
     });
+    async function manage(p){
+      assert.equal(await p.locator('#stScrim #usLink,#stScrim [data-us]').count(),0);
+      await p.click('#stCancel');await p.click('#gear');await p.click('#usAdmin > summary');
+    }
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,_,links)=>{
+      await p.click('[data-sm=hold]');
+      assert.equal(await p.locator('#stScrim [data-us]').count(),0);
+      await p.click('#stCancel');await p.click('#gear');
+      assert.equal(await p.isVisible('#usAdmin'),false);
+      assert.equal(await p.locator('[data-us]').count(),0);
+      assert.deepEqual(links,[]);
+    });
     Object.assign(meta,{usCanLink:true,usAuthExpired:true,usNotice:'美股授權失效，請重新連結。'});
     await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
       await p.click('[data-sm=hold]');
+      await manage(p);
       assert.match(await p.innerText('#usLink'),/重新連結/);
       assert.doesNotMatch(await p.innerText('#usLink'),/已連結/);
       await p.evaluate(()=>caseStock.quota());
       assert.doesNotMatch(await p.innerText('#usLink'),/重新連結/);
     });
     Object.assign(meta,{usOn:false,usSource:'',usCanLink:true,usAuthExpired:false,usNotice:''});
-    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
-      await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-us=start]');
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,_,links)=>{
+      await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');
+      assert.deepEqual(links,[]);
+      await manage(p);await p.click('[data-us=start]');
       const auth=p.locator('#usLink a');
       assert.equal(await auth.getAttribute('href'),'https://tgmcharts.com/connect?code=ABCD-EFGH');
-      await p.clock.fastForward(5200);await p.locator('#usLink summary').waitFor();
+      await auth.evaluate(el=>el.addEventListener('click',e=>e.preventDefault(),{once:true}));
+      await auth.click();
+      assert.doesNotMatch(await p.innerText('#usLink'),/前往授權/);
+      await p.evaluate(()=>{
+        Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'))
+      });
+      await p.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))});
+      await p.clock.fastForward(5200);await p.locator('[data-us=remove]').waitFor();
       assert.match(await p.innerText('#usLink'),/已連結/);
-      await p.click('#usLink summary');await p.click('[data-us=remove]');
+      assert.doesNotMatch(await p.innerText('#usLink'),/前往授權/);
+      await p.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'))});
+      await p.click('[data-us=remove]');
       await p.locator('[data-us=start]').waitFor();
+      assert.deepEqual(links,['usLinkStart','usLinkCheck','usUnlink']);
+    });
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,_,links)=>{
+      await manage(p);await p.click('[data-us=start]');await p.locator('[data-us=visit]').waitFor();
+      await p.clock.fastForward(610000);
+      await p.locator('[data-us=start]').waitFor();
+      assert.match(await p.innerText('#usLink'),/過期/);
+      assert.deepEqual(links,['usLinkStart']);
+    });
+    await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,_,links)=>{
+      await manage(p);await p.click('[data-us=start]');await p.locator('[data-us=visit]').waitFor();
+      await p.evaluate(c=>{
+        localStorage.setItem('ledger.cfg',JSON.stringify({...c,token:'new-session'}));
+        window.dispatchEvent(new Event('focus'))
+      },cfg);
+      await p.clock.fastForward(6000);
+      assert.equal(await p.isVisible('#usAdmin'),false);
+      assert.equal(await p.locator('[data-us=visit]').count(),0);
+      assert.deepEqual(links,['usLinkStart']);
     });
     console.log('PASS historical manual FX, changed quote confirmation, first split, expired key, stale close dates, stock date, unsaved shares, separate current preview, USD lookup, attribution and FX snapshot, private link and disconnect')
   }finally{await b.close()}
