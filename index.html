@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="ledger-v85">
+<meta name="build" content="ledger-v86">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maneki Neko</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Maneki Neko"><meta property="og:title" content="Maneki Neko 招財貓記帳"><meta property="og:description" content="記帳、信用卡帳單、旅伴分帳，資料存在你自己的 Google 雲端硬碟。"><meta property="og:image" content="https://money.doublebearstudio.com/brand/png/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
@@ -464,10 +464,9 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
     <div id="stHold" hidden>
  <div class="hsrch"><p class="hint" id="stQHint" style="margin:0 2px 6px"></p><input class="fld" id="stQ" type="search" placeholder="代號或名稱，如 2330、AAPL" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票代號或名稱" aria-controls="stRes"><div id="stRes" role="listbox" aria-label="搜尋結果" aria-live="polite"></div></div>
       <div id="stList"></div>
-      <div class="hint" id="stMeta"></div>
+      <div class="hint" id="stMeta"><div id="stQuoteInfo"></div><div id="stCredit"></div></div>
     </div>
     <p class="sterr" id="stErr" role="alert" hidden></p>
-    <div class="stpv"><span id="stPrevL">更新後淨資產</span><b class="num" id="stPrev">—</b></div><p class="stpv2" id="stPrev2" hidden></p>
     <p class="hint" id="stSwitch" hidden></p>
     <div id="stOverlap" hidden></div>
     <details id="stMore"><summary id="stMoreS">更多：盤點日、交割帳戶、停止追蹤</summary>
@@ -494,7 +493,6 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .curb{flex:none;height:40px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font:600 17px/1 var(--nf);color:var(--ink)}
 .stnote{border:1px solid var(--acc);border-radius:14px;padding:10px 12px;margin:0 0 12px;font-size:14px;line-height:1.5}.stnote b{font-variant-numeric:tabular-nums}
 .ovn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 4px}.ovn span{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}.ovn b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.stpv{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 4px;font-size:15px}.stpv b{font-size:20px}
 .sterr{color:var(--acc);font-size:14px;margin:6px 2px 0;font-weight:600}
 .price-credit{display:inline-block;font-size:12px;line-height:1.5;padding:4px 0;color:var(--mute);text-underline-offset:3px}
 .price-credit a{color:inherit;white-space:nowrap}
@@ -513,7 +511,6 @@ select.fld{-webkit-appearance:none;appearance:none;padding-right:38px;background
 .hrow .miss{color:var(--acc);font-weight:600}.hrow .hmp{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px}.hrow .hmp input{width:118px;margin:0;text-align:right}
 .hsum{display:flex;justify-content:space-between;margin:12px 2px 0;font-size:15px}
 .adjr.del span{text-decoration:line-through;color:var(--mute)}.adjr.del::after{content:"儲存後生效";font-size:12px;color:var(--acc)}
-.stpv2{display:flex;justify-content:space-between;margin:2px 2px 0;font-size:13px;color:var(--mute)}
 #stMetaD summary{cursor:pointer;color:var(--mute);list-style:none}#stMetaD summary::-webkit-details-marker{display:none}#stMetaD ul{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--mute);line-height:1.6}
 .adjr{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;padding:8px 0;border-top:1px solid var(--line)}
 </style>
@@ -2031,9 +2028,6 @@ function stAdjDraft(){
     const a=parseAmt($('stSetAmt').value),acc=$('stSetAcc').value,old=removed.filter(x=>x.kind==='settle');
     if(a>0&&acc)out.push({kind:'settle',date:old.length===1?old[0].date:d,acc,cur:curOf(acc),amt:st.dir==='buy'?-a:a})}
   return out}
-function stPreviewAdj(day){
-  const sum=arr=>arr.reduce((z,x)=>x.date<=day?z+toTwd(Number(x.amt)||0,x.cur||curOf(x.acc)):z,0);
-  return sum(stAdjDraft())-sum(stk.adj.filter(x=>st.del.has(x.id)))}
 // 拆分、交割是帳戶裡的錢，手填和逐檔用同一套檢查：有勾就一定要填對，不會悄悄略過
 // 草稿裡標了更正的拆分／交割：帳戶餘額先加回來看
 const stBal=(acc,d)=>{let b=balances(d)[acc]||0;for(const x of stk.adj)if(st&&st.del&&st.del.has(x.id)&&x.acc===acc&&(!d||x.date<=d))b-=Number(x.amt)||0;return b};
@@ -2064,30 +2058,7 @@ function drawStock(){if(!st)return;const man=st.mode==='manual';
   $('stCur').textContent=st.cur==='TWD'?'NT$':'US$';$('stAmtL').textContent='持股總市值（'+(st.cur==='TWD'?'台幣':'美元')+'）';
   const {r,label}=stManualRate(),a=parseAmt($('stAmt').value);
   $('stFx').hidden=st.cur==='TWD';$('stFx').innerHTML=st.cur==='TWD'?'':r>0?`1 美元 ≈ ${(+r.toFixed(3))} 台幣${a>=0?`，約 ${money(stMul(a,r))}`:''}（${esc(label)}）`:'目前沒有有效的美元匯率。<button type="button" class="lnk" id="stToTwd">改填台幣</button>';
-  // 預覽：只算一次，按下儲存前不會改到正式數字
-  const dd=$('stDate').value||stToday(),past=dd<stToday(),sv=man?null:svNow();
-  const t=man?null:stHoldTotal(),nv=man?stNew():t.twd;
-  const later=past&&stk.v.some(v=>v.pid==='main'&&v.at>dayEnd(dd));
-  let pv='—',pv2='';
-  if(Number.isFinite(nv)){
-    const nowTwd=past&&!man&&st.hold?.length?sv?.todayTwd:nv;
-    if(later||Number.isFinite(nowTwd)){
-      const before=netWorthAt(),after=later?before:netWorthAt(undefined,nowTwd),adjustment=stPreviewAdj(stToday()),total=after.net+adjustment;
-      pv=netLabel(after,adjustment);
-      if(st.first&&Number.isFinite(total)&&Number.isFinite(before.net)&&!before.incomplete){
-        const diff=Math.round(total-before.net);
-        pv2='加入前 '+netLabel(before)+' → 加入後 '+pv+' · '+(diff?'差額 '+money(diff,true):'淨資產不變');
-        if(diff&&st.ov?.acc&&curOf(st.ov.acc)==='USD'&&(!man||st.cur==='USD'))pv2+='（現金與股票的匯率可能不同）'}
-      const warning=worthNotice(after);if(warning)pv2+=(pv2?' · ':'')+warning}
-    else pv='同步後更新';
-    if(past){const day=netWorthAt(dd,nv);
-      pv2+=(pv2?' · ':'')+'盤點日 '+dd.slice(5).replace('-','/')+' 當天 '+netLabel(day,stPreviewAdj(dd))}}
-  if(!man&&st.hold?.length){
-    if(!sv&&navigator.onLine!==false&&stVT){pv='試算中…';pv2=''}
-    else if(t.miss.includes('美元匯率'))pv='還缺美元匯率，稍後重試';
-    else if(pv==='—'){const c=stockAt();pv=c.st==='none'||c.st==='archived'?'待補價格':'待補（暫用 '+netLabel(netWorthAt())+'）'}
-    else if(t.est&&pv!=='同步後更新')pv+='（預估）'}
-  $('stPrev').textContent=pv;$('stPrev2').textContent=pv2;$('stPrev2').hidden=!pv2;$('stPrevL').textContent=past?'今天的淨資產':'更新後淨資產';
+  const dd=$('stDate').value||stToday();
   // 第一次加入：如果有「投資・貸款」裡的帳戶（不是貸款）可能已經含股票，問一次
   const cands=st.first||st.forceOv?stCands():[];$('stOverlap').hidden=!cands.length;
   $('stSplitAgain').hidden=st.first||st.forceOv||!stCands().length;
@@ -2296,8 +2267,7 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   if(L.length)$('stList').insertAdjacentHTML('beforeend',`<div class="hsum"><span>持股市值 · ${L.length} 檔</span><b class="num">${sumTxt}</b></div>${hint?'<p class="hint">'+esc(hint)+'</p>':''}`);
   const symbols=new Set(L.map(x=>x.mk));
   const md=d=>d?String(d).slice(5,10).replace('-','/'):'';
-  const credit=hasUS?usCredit(m):'';
-  $('stQHint').textContent=m.usSource==='DoltHub'?'美股採最近可用的交易日收盤價，可能隔天下午才公布。':
+  $('stQHint').textContent=m.usSource==='DoltHub'?'美股收盤價於次日更新':
     m.usOn?'輸入代號看收盤價，選取後填股數。':'台股自動查價，美股請填美元單價。';
   const prices=[],lines=[];
   for(const mk of symbols){
@@ -2319,7 +2289,8 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
     if(used>0){
       if(symbols.size===1)prices.push('美元匯率 '+ +used.toFixed(4));
       lines.push('這次用 1 美元 ＝ '+ +used.toFixed(4)+' 台幣'+(known?.fxSrc?'（'+known.fxSrc+'）':'（預估）'))
-    }else lines.push('缺美元匯率')
+    }else lines.push('缺美元匯率');
+    if(m.usSource==='DoltHub')lines.push('美股通常在交易日隔天下午（台灣時間）更新。遇休市或資料延遲，會沿用最近的收盤價。')
   }
   if(L.some(x=>x.mp))lines.push('有更新的市場行情後，會改用新價格。');
   lines.push('收盤後更新，供估算資產使用。');
@@ -2327,19 +2298,24 @@ function drawHold(){const ae=document.activeElement,fk=ae&&$('stList').contains(
   const linkNotice=usExpired(m,notice)||(m.usSource==='DoltHub'&&/授權|連結/.test(notice));
   const msg=!hasUS?'':linkNotice?'美股行情暫時無法更新。':notice;
   const expanded=$('stMetaD')?.open;
-  $('stMeta').innerHTML=L.length?
+  $('stQuoteInfo').innerHTML=L.length?
     (st.qErr?'行情暫時讀不到，可稍後重試。':`<details id="stMetaD"${expanded?' open':''}><summary>${esc(prices.join(' · '))} ›</summary><ul>${lines.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></details>`)+
     (msg?'<span>'+esc(msg)+'</span> ':'')+
-    '<button type="button" class="lnk" id="stRef">'+(st.qErr?'重試':'重新讀取')+'</button>'+
-    credit:'';
+    '<button type="button" class="lnk" id="stRef">'+(st.qErr?'重試':'重新讀取')+'</button>':'';
+  drawStockCredit();
   // 重畫後游標留在原本的格子（行情回來時不會打斷輸入）
   if(fk){const n=$('stList').querySelector(fk);if(n){n.focus();try{n.setSelectionRange(fp,fp)}catch(_){}}}}
+// 搜尋與持股共用一處來源。清除搜尋或移除最後一檔時，另一邊的報價仍保有出處。
+function drawStockCredit(){
+  const visible=st&&(holdsUS(st.hold)||st.found?.some(x=>x.mk==='US'&&x.price));
+  $('stCredit').innerHTML=visible?usCredit(st.meta||server?.quotes):''
+}
 let stQT=0,stQN=0;
 function stClearSearch(clear=true){
   clearTimeout(stQT);stQN++;
   if(st){st.found=null;st.foundQ='';st.searching=null;st.preview=null;st.recover=null}
   if(clear)$('stQ').value='';
-  $('stRes').replaceChildren()
+  $('stRes').replaceChildren();drawStockCredit()
 }
 // 只重試讀取。逾時、連線中斷或服務暫時出錯才重送一次，避免重送寫入或登入要求。
 async function stRead(body,current){
@@ -2374,9 +2350,9 @@ function stSearch(recovered=false){
   const us=(meta.usSource==='DoltHub'?/^[A-Z][A-Z0-9.$-]{0,11}$/:/^[A-Z][A-Z0-9.-]{0,11}$/).test(Q);
   const usRow={id:'US:'+Q,mk:'US',code:Q,name:''};
   const button=(x,text)=>'<button type="button" data-add="'+esc(x.id)+'" role="option"><span><b>'+esc(x.code)+'</b> '+esc(x.name||'')+'</span><small>'+text+'</small></button>';
-  function show(rows,extra='',source=meta){
-    box.innerHTML=rows.map(x=>button(x,stMatchText(x,x.price,x.reason||'待補價格'))).join('')+extra+
-      (rows.some(x=>x.mk==='US'&&x.price)?usCredit(source):'')
+  function show(rows,extra=''){
+    box.innerHTML=rows.map(x=>button(x,stMatchText(x,x.price,x.reason||'待補價格'))).join('')+extra;
+    drawStockCredit()
   }
   panel.searching=(async()=>{
     const direct=us&&meta.usOn&&['TGMCharts','DoltHub'].includes(meta.usSource);
@@ -2416,7 +2392,7 @@ function stSearch(recovered=false){
         }
       }
       try{result=await stRead({action:'stockQuotes',ids,at},current)}
-      catch(e){if(!current())return;if(e.code&&e.code!=='server'){box.innerHTML='<p>'+esc(e.message)+'</p>';return}failed=true}
+      catch(e){if(!current())return;if(e.code&&e.code!=='server'){stClearSearch(false);box.innerHTML='<p>'+esc(e.message)+'</p>';return}failed=true}
       if(!current())return;
       if(!remembered||!sameBook(remembered.origin)||remembered.day!==day)
         panel.lastPrices={origin,day,values:new Map()};
@@ -2450,7 +2426,7 @@ function stSearch(recovered=false){
     }
     for(const x of rows)if(x.mk==='US'&&(j.us==='off'||result?.meta?.usOn===false))x.reason='可填美元單價';
     panel.found=rows;panel.foundQ=q;
-    show(rows,extra,result?.meta||meta)
+    show(rows,extra)
   })().finally(()=>{if(current())panel.searching=null});
   return panel.searching
 }

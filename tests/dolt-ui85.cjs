@@ -74,7 +74,9 @@ async function scenario(browser,exercise){
     await p.click('#gear');await noLink(p);
     assert.equal(await p.isVisible('#usAdmin'),false);
     await p.click('#setClose');await p.click('#stAdd');await p.click('[data-sm=hold]');
-    assert.match(await p.innerText('#stQHint'),/收盤價.*隔天下午/);
+    assert.equal(await p.innerText('#stQHint'),'美股收盤價於次日更新');
+    assert.equal(await p.locator('#stSheet .price-credit').count(),0);
+    assert.equal(await p.locator('#stPrev,#stPrev2,#stPrevL').count(),0);
     await noLink(p);await exercise(p,requests,saved);
     await noLink(p);assert.deepEqual(errors,[]);
     assert(!requests.some(r=>r.action==='stockSearch'||r.action.startsWith('usLink')))
@@ -94,6 +96,7 @@ async function noLink(p){
 async function credit(p,selector){
   const node=p.locator(selector+' .price-credit');
   await node.waitFor();
+  if(selector==='#stMeta')assert.equal(await p.locator('#stSheet .price-credit').count(),1);
   assert.match(await node.innerText(),/收盤資料擷取自/);
   assert.equal(await node.getByText('DoltHub',{exact:true}).getAttribute('href'),repo);
   assert.equal(await node.getByText('CC BY-SA 4.0',{exact:true}).getAttribute('href'),license);
@@ -102,7 +105,7 @@ async function credit(p,selector){
 async function preview(p,input,code,amount){
   await p.fill('#stQ',input);const item=p.locator(option(code));
   await item.filter({hasText:'US$'+amount}).waitFor();
-  assert.match(await item.innerText(),/收盤/);await credit(p,'#stRes')
+  assert.match(await item.innerText(),/收盤/);await credit(p,'#stMeta')
 }
 async function portfolio(p,requests,saved){
   await preview(p,'aapl','AAPL','326.57');
@@ -111,7 +114,11 @@ async function portfolio(p,requests,saved){
   await p.click(option('AAPL'));await p.fill('[data-sh]','1');await credit(p,'#stMeta');
   assert.equal(await p.locator('[data-mp]').count(),0);
   await p.waitForFunction(()=>document.querySelector('.hsum b')?.textContent==='$10,816');
-  await p.waitForFunction(()=>document.getElementById('stPrev').textContent==='$199,816');
+  assert.equal(await p.innerText('#nw'),'$189,000');
+  await p.click('#stMetaD summary');
+  assert.match(await p.innerText('#stMetaD'),/隔天下午.*台灣時間.*沿用/);
+  await p.click('#stMetaD summary');
+  await p.waitForFunction(()=>document.querySelector('#stMetaD')?.textContent.includes('央行'));
   await p.click('#stSave');
   await p.waitForFunction(()=>localStorage.getItem('ledger.cache')&&JSON.parse(localStorage.getItem('ledger.cache')).stock.v.length===1);
   assert.equal(saved.length,1);assert.equal(saved[0].holdings[0].id,'US:AAPL');
@@ -137,6 +144,21 @@ async function symbols(p,requests){
   const ids=requests.filter(r=>r.action==='stockQuotes').flatMap(r=>r.ids);
   assert(ids.includes('US:BRK.B')&&ids.includes('US:XXX$A')&&!ids.includes('US:BRK-B'))
 }
+async function oneSource(p){
+  await preview(p,'AAPL','AAPL','326.57');
+  await p.click(option('AAPL'));await p.fill('[data-sh]','1');
+  await preview(p,'BRK.B','BRK.B','500.00');
+  await p.fill('#stQ','');await credit(p,'#stMeta');
+  await preview(p,'BRK.B','BRK.B','500.00');
+  await p.click('[data-rm="0"]');
+  assert.equal(await p.locator('#stList .hrow').count(),0);
+  await credit(p,'#stMeta');
+  await p.fill('#stQ','');
+  assert.equal(await p.locator('#stSheet .price-credit').count(),0);
+  await p.fill('#stQ','ZZZZ');await p.locator(option('ZZZZ')).waitFor();
+  assert.equal(await p.locator('#stSheet .price-credit').count(),0);
+  await p.click('#stCancel');assert.equal(await p.innerText('#nw'),'$189,000')
+}
 async function gaps(p){
   await preview(p,'OLD','OLD','100.00');
   assert.match(await p.innerText(option('OLD')),/沿用 12\/15/);
@@ -154,7 +176,7 @@ async function gaps(p){
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
-    for(const run of [portfolio,symbols,gaps])await scenario(browser,run);
+    for(const run of [portfolio,symbols,gaps,oneSource])await scenario(browser,run);
     console.log('PASS DoltHub direct search, closing date, USD/TWD, net worth, BRK-B, $ symbol, stale/missing, credits, no authorization, 320px')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -7,6 +7,9 @@ const app = path.join(__dirname,'..','index.html');
 // Expose only test fixtures inside this intercepted, offline document.
 const html = require('node:fs').readFileSync(app,'utf8').replace('let st=null;',`let st=null;
   window.caseStock={
+    valuation:()=>svNow(),
+    net:(date,amount)=>netWorthAt(date,amount).net,
+    split:()=>stAdjDraft().find(x=>x.kind==='split')?.amt,
     reprice(){st.sv.rate=31;st.sv.twd=24800;drawStock()},
     invest(){accounts[0].group='投資・貸款'},
     addYen(){accounts.push({name:'日圓',currency:'JPY'})},
@@ -57,6 +60,7 @@ async function check(browser,stock,exercise){
   try{
     await page.goto(root+'/#budget');
     await page.locator('#stRow,#stAdd').click();
+    assert.equal(await page.locator('#stPrev,#stPrevL,#stPrev2').count(),0);
     await exercise(page,saved,links);
     assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
@@ -67,38 +71,45 @@ async function check(browser,stock,exercise){
     await check(b,history,async(p,saved)=>{
       await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
       assert.equal(await p.inputValue('[data-sh]'),'2');
-      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('191,800'));
-      assert.equal(await p.innerText('#stPrev'),'$199,000');
+      await p.waitForFunction(()=>caseStock.valuation()?.twd===1800);
+      assert.equal(await p.innerText('.hsum b'),'$1,800');
+      assert.equal(await p.evaluate(()=>caseStock.net('2026-12-15',caseStock.valuation().twd)),191800);
+      assert.equal(await p.innerText('#nw'),'$199,000');
+      assert.equal(await p.locator('#stSheet .price-credit').count(),0);
       await p.fill('#stDate','2026-12-16');assert.equal(await p.inputValue('[data-sh]'),'9');
       await p.fill('[data-sh]','7');await p.fill('#stDate','2026-12-15');
       assert.equal(await p.inputValue('[data-sh]'),'7');
-      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('196,300'));
+      await p.waitForFunction(()=>caseStock.valuation()?.twd===6300);
+      assert.equal(await p.evaluate(()=>caseStock.net('2026-12-15',caseStock.valuation().twd)),196300);
       await p.click('#stSave');await p.waitForTimeout(350);
       assert.equal(saved.find(o=>o.op==='stockSave').v.holdings[0].shares,'7')
     });
     await check(b,{...history,v:[history.v[0]],head:{main:'a'}},async p=>{
       await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
-      await p.waitForFunction(()=>document.getElementById('stPrev2').textContent.includes('191,800'));
-      assert.equal(await p.innerText('#stPrev'),'$192,000')
+      await p.waitForFunction(()=>caseStock.valuation()?.twd===1800);
+      assert.equal(await p.evaluate(()=>caseStock.net('2026-12-15',caseStock.valuation().twd)),191800);
+      assert.equal(await p.evaluate(()=>caseStock.net(undefined,caseStock.valuation().todayTwd)),192000)
     });
     await check(b,{...history,v:[{...base,id:'later',mode:'manual',amt:80000,twd:80000,at:current}],
       adj:[{id:'old',kind:'settle',date:'2026-12-16',acc:'銀行',amt:-80000,cur:'TWD'}],head:{main:'later'}},async(p,saved)=>{
       await p.fill('#stAmt','70000');
       await p.click('#stMoreS');await p.fill('#stDate','2026-12-15');
       await p.click('[data-adjdel]');
-      assert.match(await p.innerText('#stPrev2'),/260,000/);
+      assert.equal(await p.evaluate(()=>caseStock.net('2026-12-15',70000)),260000);
       await p.click('#stSet');await p.fill('#stSetAmt','75000');
       assert.match(await p.innerText('#stSetNote'),/2026-12-16/);
-      assert.match(await p.innerText('#stPrev2'),/260,000/);
-      assert.equal(await p.innerText('#stPrev'),'$195,000');
+      assert.equal(await p.innerText('#nw'),'$190,000');
       await p.click('#stSave');await p.waitForTimeout(350);
       const op=saved.find(o=>o.op==='stockSave');
+      assert.equal(op.v.twd,70000);assert.equal(op.adj[0].amt,-75000);
+      assert.equal(190000+80000+op.adj[0].amt,195000);
       assert.equal(op.adj[0].date,'2026-12-16');assert.deepEqual(op.adjDel,['old'])
     });
     await check(b,{v:[],h:{},adj:[],val:[],head:{}},async(p,saved)=>{
       await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-add="US:AAPL"]');
       await p.fill('[data-sh]','4');
-      await p.waitForFunction(()=>document.getElementById('stPrev').textContent==='$214,000');
+      await p.waitForFunction(()=>caseStock.valuation()?.twd===24000);
+      assert.equal(await p.evaluate(()=>caseStock.net(undefined,caseStock.valuation().twd)),214000);
       assert.equal(await p.locator('[data-mp]').count(),0);
       assert.match(await p.innerText('#stMetaD summary'),/美股/);
       assert.doesNotMatch(await p.innerText('#stMetaD summary'),/台股/);
@@ -117,7 +128,8 @@ async function check(browser,stock,exercise){
     await check(b,manual,async(p,saved)=>{
       await p.click('[data-sm=hold]');await p.fill('#stQ','AAPL');await p.click('[data-add="US:AAPL"]');
       await p.fill('[data-sh]','4');
-      await p.waitForFunction(()=>document.getElementById('stPrev').textContent==='$214,000');
+      await p.waitForFunction(()=>caseStock.valuation()?.twd===24000);
+      assert.equal(await p.evaluate(()=>caseStock.net(undefined,caseStock.valuation().twd)),214000);
       await p.click('#stSave');
       assert.match(await p.innerText('#stSwitch'),/24,000/);
       await p.evaluate(()=>caseStock.reprice());
@@ -128,7 +140,8 @@ async function check(browser,stock,exercise){
     await check(b,{v:[],h:{},adj:[],val:[],head:{}},async p=>{
       await p.evaluate(()=>caseStock.invest());
       await p.fill('#stAmt','60000');await p.click('[data-ov="1"]');
-      assert.match(await p.innerText('#stPrev2'),/加入前 \$190,000 → 加入後 \$190,000 · 淨資產不變/);
+      assert.equal(await p.evaluate(()=>caseStock.net(undefined,60000)+caseStock.split()),190000);
+      assert.match(await p.innerText('#stOverlap .ovn'),/130,000/);
       assert.equal(await p.evaluate(()=>stockQuoteCaption({val:{q:'報價 TW=2026-12-15；2330=100收12-15'}},{expected:{TW:'2026-12-16'}})),'沿用 12/15 收盤價，稍後自動重試');
       const quote=await p.evaluate(()=>stockQuoteCaption({val:{q:'報價 US=2026-12-15；AAPL=200收12-15'}},{expected:{US:'2026-12-15'}}));
       assert.equal(quote,'依 12/15 收盤價估算');
@@ -197,6 +210,6 @@ async function check(browser,stock,exercise){
       assert.equal(await p.locator('[data-us=visit]').count(),0);
       assert.deepEqual(links,['usLinkStart']);
     });
-    console.log('PASS historical manual FX, changed quote confirmation, first split, expired key, stale close dates, stock date, unsaved shares, separate current preview, USD lookup, attribution and FX snapshot, private link and disconnect')
+    console.log('PASS historical manual FX, changed quote confirmation, first split, expired key, stale close dates, stock date, unsaved shares, unchanged net worth before save, USD lookup, attribution and FX snapshot, private link and disconnect')
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

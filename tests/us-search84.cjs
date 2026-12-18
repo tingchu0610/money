@@ -97,12 +97,14 @@ async function matchQuote(p,code){
   await button.filter({hasText:amount}).waitFor();
   const text=await button.innerText();
   assert(text.includes(amount));assert.match(text,/12\/16/);
-  await p.locator('#stRes a[href="https://tgmcharts.com/"]').filter({hasText:'TGMCharts'}).first().waitFor();
+  await p.locator('#stMeta a[href="https://tgmcharts.com/"]').filter({hasText:'TGMCharts'}).waitFor();
+  assert.equal(await p.locator('#stSheet .price-credit').count(),1);
   await cleanPanel(p)
 }
 async function value(p,twd){
   await p.waitForFunction(v=>document.querySelector('#stList .hsum b')?.textContent===v,'$'+twd.toLocaleString('en-US'));
-  await p.waitForFunction(v=>document.getElementById('stPrev').textContent===v,'$'+(190000+twd).toLocaleString('en-US'))
+  assert.equal(await p.locator('#stPrev,#stPrev2').count(),0);
+  assert.equal(await p.innerText('#nw'),'$190,000')
 }
 async function portfolio(browser){
   const s=await setup(browser),{p,requests}=s;
